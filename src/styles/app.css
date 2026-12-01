@@ -1,0 +1,50 @@
+@font-face {
+  font-family: "Inter";
+  src: url("/fonts/Inter.woff2") format("woff2");
+  font-weight: 300 700;
+  font-style: normal;
+  font-display: swap;
+}
+
+html,
+body,
+#root {
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  background: transparent !important;
+  background-color: transparent !important;
+  overflow: hidden;
+}
+
+#root {
+  display: flex;
+}
+
+#root > .container {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+/* The window is frameless; the title bar is the drag handle in Tauri. */
+.title-bar {
+  cursor: default;
+}
+
+.title-bar .title {
+  pointer-events: none;
+}
+
+/*
+ * WebView2 keeps CSS animations running at full speed when a window is hidden
+ * (unlike Electron's Chromium, which throttles hidden pages). These three
+ * decorative loops animate paint-heavy properties (box-shadow, gradient
+ * position), so they cost ~3.5% CPU continuously. The static glow / gradient
+ * is kept; only the looping motion is frozen.
+ */
+.title-icon,
+.status-dot,
+.developer-credit .accent {
+  animation: none !important;
+}

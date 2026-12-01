@@ -1,212 +1,182 @@
-<div align="center">
+# RYZ ClipSync — Rust / Tauri 2
 
-<img src="logo.png" width="180" height="180" alt="RYZ ClipSync Logo" style="border-radius: 50%; box-shadow: 0 0 40px rgba(0, 255, 136, 0.45); margin-bottom: 18px;" />
+> This repository now ships the Rust/Tauri implementation. The Electron version
+> was removed from the working tree and remains available in Git history.
 
-# ⚡ RYZ ClipSync ⚡
+A full Rust rewrite of the Electron clipboard manager. The window, menus, settings,
+onboarding, tray popup and backup flow are the same as v1.1.0 — the difference is
+what runs underneath:
 
-### **Ultra-Fast Cyber Clipboard & Image Manager for Windows**
+| | Electron build | This build |
+|---|---|---|
+| Shell | Chromium + Node | Tauri 2 (WebView2) |
+| Backend | JavaScript | Rust |
+| Installer | 74 MB (x64) / 214 MB (multi-arch) | 2.0 MB |
+| Backend process | 49–93 MB private | 20 MB private |
+| Total private RAM (1,849 clips) | 290–370 MB | 291–322 MB |
+| Total working set (1,849 clips) | 418–482 MB | 489–510 MB |
+| Idle CPU | 0–0.5% | ~0% |
+| Clipboard engine | Electron `clipboard` | `arboard` + native Win32 CF_HTML |
+| Storage | JSON on disk | JSON on disk (same format) |
 
-*Your complete text & image clipboard history — beautifully organized, instantly searchable, and lightning-fast.*
+Measured on the same 1,849-clip / 253-image history on one Windows machine. Private
+memory is the fairer per-app figure; working set includes shared web-engine pages.
+WebView2 is a shared Windows component, so it is not counted in the 2 MB installer.
+Total RAM is dominated by the web engine: the rewrite's wins are installer/disk,
+backend memory and idle CPU, not a dramatic total-RAM drop.
 
-<br/>
-
-[![Version](https://img.shields.io/badge/Version-1.1.0-00ff88?style=for-the-badge&logo=electron&logoColor=000&labelColor=0a0a0a)](https://github.com/riyazalsodie/RYZ-ClipSync/releases/tag/v1.1.0)
-[![Platform](https://img.shields.io/badge/Platform-Windows%2010%20%7C%2011-00ff88?style=for-the-badge&logo=windows&logoColor=000&labelColor=0a0a0a)](https://github.com/riyazalsodie/RYZ-ClipSync/releases/tag/v1.1.0)
-[![Capacity](https://img.shields.io/badge/Capacity-10%2C000%20Items-00ff88?style=for-the-badge&logo=database&logoColor=000&labelColor=0a0a0a)](https://github.com/riyazalsodie/RYZ-ClipSync)
-[![License](https://img.shields.io/badge/License-MIT-00ff88?style=for-the-badge&labelColor=0a0a0a)](LICENSE)
-
-<br/>
-
-[📥 **Download Latest Setup (v1.1.0)**](https://github.com/riyazalsodie/RYZ-ClipSync/releases/download/v1.1.0/RYZ.ClipSync.Setup.1.1.0.exe) • [✨ **Features**](#-features) • [🚀 **Quick Start**](#-quick-start) • [📑 **Pagination & Performance**](#-performance--architecture) • [⌨️ **Shortcuts**](#-keyboard-shortcuts) • [📬 **Support**](#-support)
-
-<br/>
-
----
-
-</div>
-
-## 🌟 Overview
-
-**RYZ ClipSync** is an elite, high-performance clipboard management system engineered specifically for Windows. Featuring an ultra-modern **OLED Black + Neon Green Cyberpunk aesthetic**, ClipSync monitors your clipboard seamlessly in the background — instantly storing up to **10,000 text clips and high-resolution screenshots**.
-
-Equipped with **smart pagination controls**, **lazy loading**, and an **acrylic system tray window**, ClipSync runs with a near-zero memory footprint and zero interface lag.
-
-<br/>
-
----
-
-## ✨ Features
-
-<div align="center">
-
-| 🖼️ Media & Clip Engine | ⚡ Performance & Scalability | 🎨 Interface & Control |
-|:---:|:---:|:---:|
-| **Full Image Clipboard**<br/>Screenshots & web images captured automatically | **10,000 Items Capacity**<br/>Asynchronous debounced disk persistence | **OLED Neon Aesthetics**<br/>Pure blacks, cyber glow, and smooth animations |
-| **Instant Thumbnail Previews**<br/>Transparency checkerboard & dimensions | **Zero-Lag Pagination**<br/>Strict 50 items/page keeps DOM at 60+ FPS | **Custom Acrylic System Tray**<br/>Floating popup for 1-click recent clips |
-| **Copy Images Back to OS**<br/>Direct IPC bridge to paste anywhere | **Infinite Scroll Lazy Load**<br/>Auto-appends clips smoothly on scroll | **Global Hotkey**<br/>`Ctrl + Shift + V` for instant window toggle |
-
-</div>
-
-<br/>
-
-### 🎯 Core Capabilities Breakdown
-
-- 🖼️ **Image & Screenshot Capture**: Automatically detects when images or screenshots (`Win+Shift+S`, PrintScreen, browser "Copy Image", Figma, etc.) are copied. Saves original high-res files to disk while generating instant UI preview cards with resolution badges (e.g. `1920×1080`).
-- 🔄 **Two-Way Image Copying**: Double-click or tap any image card in ClipSync to copy it right back into the system clipboard ready to paste into Discord, Slack, Photoshop, Word, or browsers.
-- 📑 **Desktop Pagination & Lazy Loading**: Browse through 10,000 clips effortlessly. Use the dedicated pagination toolbar (`⏮ First`, `◀ Prev`, `Page X / Y`, `Next ▶`, `⏭ Last`) or simply scroll down to lazy-load additional chunks on demand.
-- 🔍 **Real-Time Deep Search**: Filter through all 10,000 text and image clips instantly as you type (`Ctrl + F`). Search supports text strings, dimensions (`1920x1080`), and keywords (`image`, `photo`, `screenshot`).
-- 💾 **Intelligent Debounced I/O**: Eliminates disk freeze by batching updates asynchronously every 1 second, with a synchronous fail-safe save on app exit.
-- 🧹 **Automatic Disk Cleanup**: Deleting an image clip or clearing history automatically deletes orphaned image files from your computer.
-
-<br/>
-
----
-
-## 🖥️ Application Preview & Architecture
-
-```
-┌─────────────────────────────────────────────────────────────┐
-│  🟢 🟡 🔴  RYZ ClipSync [v1.1.0]               [📌] [_] [✕] │
-├─────────────────────────────────────────────────────────────┤
-│  🔍 Search clipboard (Ctrl + F)...                          │
-├─────────────────────────────────────────────────────────────┤
-│  🟢 MONITORING ACTIVE   [ 10,000 Items ]   [Auto: ON]  [🗑️] │
-├─────────────────────────────────────────────────────────────┤
-│  ┌───────────────────────────────────────────────────────┐  │
-│  │ #1  🖼️ IMAGE  1920×1080                         Now   │  │
-│  │     [════════════ Preview Thumbnail ════════════]     │  │
-│  │                                            [TAP COPY] │  │
-│  ├───────────────────────────────────────────────────────┤  │
-│  │ #2  git commit -m "feat: add pagination engine"   2m  │  │
-│  │                                            [TAP COPY] │  │
-│  └───────────────────────────────────────────────────────┘  │
-├─────────────────────────────────────────────────────────────┤
-│  Showing 1–50 of 10,000     [⏮] [◀] [ Page 1 / 200 ] [▶] [⏭] │
-└─────────────────────────────────────────────────────────────┘
-```
-
-<br/>
-
----
-
-## ⌨️ Keyboard Shortcuts
-
-| Shortcut | Action | Description |
-|:---|:---:|:---|
-| <kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>V</kbd> | **Toggle Window** | Show or hide the main ClipSync window anywhere |
-| <kbd>Ctrl</kbd> + <kbd>F</kbd> | **Focus Search** | Instantly jump cursor to the real-time search input |
-| <kbd>Esc</kbd> | **Dismiss** | Close active modals, context menus, or tray popups |
-| **Double-Click** | **Copy Clip** | Copy text or image directly to clipboard with toast alert |
-| **Right-Click** | **Context Menu** | Open quick action menu for Copy or Delete |
-
-<br/>
-
----
-
-## 📥 Download & Installation
-
-### Windows Installer (Recommended)
-
-[![Download RYZ ClipSync](https://img.shields.io/badge/Download-RYZ%20ClipSync%20Setup%201.1.0.exe-00ff88?style=for-the-badge&logo=windows&logoColor=000&labelColor=111111)](https://github.com/riyazalsodie/RYZ-ClipSync/releases/download/v1.1.0/RYZ.ClipSync.Setup.1.1.0.exe)
-
-1. Download **[RYZ.ClipSync.Setup.1.1.0.exe](https://github.com/riyazalsodie/RYZ-ClipSync/releases/download/v1.1.0/RYZ.ClipSync.Setup.1.1.0.exe)**.
-2. Run the installer and complete the setup wizard.
-3. Launch from the Start Menu or Desktop shortcut.
-4. ClipSync will dock in your system tray ready to capture clips silently.
-
-<br/>
-
----
-
-## 🚀 Quick Start
+## Build
 
 ```bash
-# 1. Install & launch RYZ ClipSync
-# 2. Copy any text or take a screenshot (Ctrl + C / Win + Shift + S)
-# 3. Press Ctrl + Shift + V or click the tray icon to view your history
-# 4. Double-click any card to copy it back to your clipboard
-```
-
-<br/>
-
----
-
-## ⚡ Performance & Architecture
-
-| Metric | Specification | Benchmark / Target |
-|:---|:---|:---|
-| **Storage Engine** | JSON + Disk Cache | Up to **10,000 items** without lag |
-| **Active DOM Nodes** | Virtualized / Paginated | Only **50 items** rendered per page |
-| **Frame Rate** | Hardware Accelerated | Consistent **60–120 FPS** smooth scroll |
-| **Memory Footprint** | Optimized Chromium V8 | **~40–60 MB** idle RAM |
-| **CPU Utilization** | Event-Driven Polling | **< 0.5%** CPU usage |
-| **Disk Write Strategy** | Debounced Asynchronous | **1.0 second** debounce batching |
-
-<br/>
-
----
-
-## 🛠️ Building from Source
-
-### Prerequisites
-
-- [Node.js](https://nodejs.org/) (v18.x or v20.x+)
-- `npm` (v9.x+)
-- Windows 10/11 environment
-
-### Instructions
-
-```bash
-# Clone the repository
-git clone https://github.com/riyazalsodie/RYZ-ClipSync.git
-cd RYZ-ClipSync
-
-# Install dependencies
 npm install
-
-# Run in development mode
-npm start
-
-# Compile and package production installer (.exe)
-npm run build
+npm run tauri dev      # dev
+npm run tauri build    # NSIS + MSI installers in src-tauri/target/release/bundle
 ```
 
-The output executable will be created in `dist/RYZ ClipSync Setup 1.1.0.exe`.
+Requirements: Rust 1.80+, Node 18+, Visual Studio Build Tools (C++), WebView2
+(preinstalled on Windows 10/11).
 
-<br/>
+## Feature parity
 
----
+Everything the Electron app exposed is still here, with the same labels and
+behaviour:
 
-## 🔒 Privacy & Security
+- **Title bar** — settings gear (spin animation), always-on-top pin, minimize,
+  close-to-tray; the whole bar drags the window.
+- **Search** — real-time search across text, image keywords and dimensions;
+  <kbd>Ctrl</kbd>+<kbd>F</kbd> focuses it.
+- **Tabs** — All and Pinned with live counts.
+- **Toolbar** — monitoring dot, filtered item count, Clear button.
+- **List** — text and image cards, resolution badges, thumbnails, timestamps,
+  duplicate counters, redacted-secret badges, pinned markers, Tap-to-copy.
+- **Pagination** — 50 per page, first/prev/page input/next/last, infinite-scroll
+  lazy append.
+- **Context menu** — Copy, Paste into previous app, Pin/Unpin, Open link (only for
+  http/https), Delete.
+- **Settings** — Skip passwords & keys, Watch the clipboard, Capture images, Keep
+  rich text, Merge duplicates, Paste into previous app, Auto startup, retention
+  chips (Never / 1 / 7 / 30 days), Export and Restore.
+- **Onboarding** — all five steps, live copy demo that really writes to history,
+  startup and privacy toggles, skip, back/next.
+- **Tray popup** — Open, Copy Latest Item, five Recent Clips, Pause/Resume
+  Monitoring, Clear All History, Auto Startup, Quit. Same acrylic-style panel and
+  the same single/double-click handling (single click opens the popup after the
+  250 ms double-click window; double click opens the main window).
+- **Shortcuts** — <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>V</kbd> toggles the window,
+  <kbd>Ctrl</kbd>+<kbd>,</kbd> toggles settings, <kbd>Esc</kbd> dismisses overlays.
+- **Backups** — `.clipsyncbak` containers, optional AES-256-GCM + scrypt
+  encryption, bundled base64 images, merge or full-replace restore, legacy
+  `.ecopastebak` / plain JSON imports.
+- **Privacy** — the same high-confidence secret patterns (private keys, AWS,
+  JWTs, GitHub/Slack/Google/Stripe/OpenAI/npm tokens, bearer tokens, database
+  URLs) and the same redacted placeholder.
+- **Lifecycle** — single instance lock, close-to-tray, `--hidden` auto-start,
+  debounced persistence (1 s history / 300 ms settings), 10,000 item cap,
+  orphaned-image cleanup, retention purge on startup.
 
-- 🛡️ **100% Offline & Private**: Zero cloud servers, zero analytics, zero telemetry.
-- 📁 **Local Storage Only**: All history is stored strictly on your local machine inside `%APPDATA%\ryz-clipsync`.
-- 🔐 **Isolated Electron Architecture**: `contextIsolation: true`, `nodeIntegration: false`, and strict IPC channels.
+## Data compatibility
 
-<br/>
+The app deliberately uses the Electron user-data folder:
 
----
+```
+%APPDATA%\ryz-clipsync\
+  clipboard_history.json
+  settings.json
+  images\
+```
 
-## 📬 Support & Community
+The history JSON has the same shape (`type`, `text`, `html`, `imagePath`,
+`thumbnail`, `hash`, `pinned`, `count`, …), so the first launch of the Rust build
+shows the history you already have. Backup containers are byte-compatible in
+structure: scrypt uses Node's defaults (`N=16384, r=8, p=1`, 32-byte key), AES-GCM
+uses the same 12-byte IV and hex fields, so either build can restore the other's
+archives.
 
-- 🐛 **Found a bug?** Open an issue on [GitHub Issues](https://github.com/riyazalsodie/RYZ-ClipSync/issues).
-- 💡 **Have a feature idea?** Start a discussion on [GitHub Discussions](https://github.com/riyazalsodie/RYZ-ClipSync/discussions).
-- ⭐ **Love ClipSync?** Give this repository a star on GitHub!
+## Architecture
 
-<br/>
+```
+src/                      React renderer (same CSS as the Electron UI)
+  App.tsx                 main window, state, commands
+  TrayApp.tsx             custom tray popup window
+  api.ts                  typed invoke() bridge + backend events
+  components/             TitleBar, ClipList, SettingsPanel, modals, onboarding
+  styles/theme.css        the original 2.3k-line cyberpunk stylesheet
+  styles/tray.css         the original tray stylesheet
 
----
+src-tauri/src/
+  lib.rs                  Tauri builder, plugins, tray, shortcuts, lifecycle
+  model.rs                ClipItem / Settings / IPC result types
+  state.rs                paths, in-memory core, baseline, flush
+  store.rs                history load/save, capture rules, thumbnails, trimming
+  sensitive.rs            credential detection + redaction
+  watcher.rs              1 s clipboard poll (text, images, CF_HTML)
+  platform.rs             Win32 foreground capture, Ctrl+V replay, CF_HTML reader
+  backup.rs               scrypt + AES-256-GCM container export/import
+  tray.rs                 tray icon, popup positioning, click debounce
+  commands.rs             every IPC command the renderer can call
+```
 
-<div align="center">
+### Windows-specific details
 
-<img src="logo.png" width="70" height="70" alt="RYZ ClipSync Logo" style="border-radius: 50%; box-shadow: 0 0 20px rgba(0, 255, 136, 0.4);" />
+- **Paste into previous app** really works here: the foreground HWND is captured
+  before ClipSync is shown, then restored with `SetForegroundWindow` (attaching
+  the input threads when Windows blocks it) and a real `Ctrl+V` is injected with
+  `SendInput`. The Electron build could only target other Electron windows.
+- **Rich text** is read from the native `HTML Format` clipboard flavour, with the
+  `StartFragment`/`EndFragment` byte offsets parsed, matching Electron's
+  `readHTML()`.
+- **Auto-start** uses the same Run-key login item, with `--hidden` so it opens in
+  the tray.
+- The tray popup hides on focus loss; clicking the transparent shadow padding
+  also dismisses it.
 
-### **RYZ ClipSync**
+## Notes
 
-*Your clipboard, elevated to cyber speed.*
+- Closing the main window shows a system notification that ClipSync is still in
+  the tray, matching the Electron balloon.
+- Set `CLIPSYNC_DATA_DIR` to run against an isolated profile (tests and portable
+  setups); without it the Electron-compatible `%APPDATA%\ryz-clipsync` is used.
+- The bundled Inter variable font lives in `public/fonts`; no network request is
+  made at runtime.
+- `npm audit` reports advisories from the Vite/Tauri CLI dev toolchain, not from
+  shipped code.
+- If an older installed Electron build is still running it watches the same
+  clipboard and writes the same history file. Use one build at a time.
 
-Developed with ❤️ by **[R ! Y 4 Z](https://github.com/riyazalsodie)**
+## Performance notes
 
-Licensed under the [MIT License](LICENSE)
+WebView2 does not throttle CSS animations for hidden windows. The initial port
+kept the three decorative infinite animations (logo glow, status-dot pulse, RGB
+credit) and drew ~3.5% CPU even while parked in the tray. Those loops are now
+frozen — the static glow and gradient remain — which brings idle CPU to ~0%.
 
-</div>
+The tray popup also used to receive the full history on every capture (11 MB of
+JSON with 1,849 clips). It now receives only the latest five clips, while the main
+window keeps the full list for search and pagination.
+
+The main window still receives the full history per capture, inherited from the
+Electron design. With 1,800+ clips a capture can temporarily add ~20 MB before
+garbage collection; if long-running memory matters, the next step is a delta
+capture event or server-side paging.
+
+
+## Verifying backup compatibility
+
+Rust unit tests cover encrypted and plain round-trips:
+
+```bash
+cargo test --manifest-path src-tauri/Cargo.toml
+```
+
+The cross-runtime harness proves that Node/Electron can open a Rust container and
+that Rust can open a Node container:
+
+```bash
+# Rust encrypts -> Node decrypts
+cargo run --manifest-path src-tauri/Cargo.toml --example backup_probe -- "$env:TEMP/rust.clipsyncbak"
+node scripts/verify-backup.mjs decrypt "$env:TEMP/rust.clipsyncbak" interop-pass
+
+# Node encrypts -> Rust decrypts
+node scripts/verify-backup.mjs encrypt "$env:TEMP/node.clipsyncbak" interop-pass
+cargo run --manifest-path src-tauri/Cargo.toml --example backup_probe -- decrypt "$env:TEMP/node.clipsyncbak" interop-pass
+```
