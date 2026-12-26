@@ -1,11 +1,12 @@
 use gpui::prelude::*;
-use gpui::{div, px, AnyElement, App, FontWeight, MouseButton, Window};
+use gpui::{div, px, AnimationExt, AnyElement, App, FontWeight, MouseButton, Window};
 
 use ryz_clipsync_lib::model::Settings;
 use crate::theme;
 use crate::ui::components::{svg_icon, toggle_switch};
 
 pub fn render_settings_panel(
+    open: bool,
     settings: &Settings,
     auto_startup: bool,
     on_close: impl Fn(&mut Window, &mut App) + 'static,
@@ -34,7 +35,7 @@ pub fn render_settings_panel(
             .py(px(9.0))
             .px(px(11.0))
             .rounded(px(12.0))
-            .bg(theme::bg_card())
+            .bg(theme::bg_settings_card())
             .border_1()
             .border_color(theme::border_subtle())
             .flex()
@@ -77,10 +78,12 @@ pub fn render_settings_panel(
         .id("settings-panel")
         .absolute()
         .top(px(48.0))
-        .left_0()
-        .right_0()
-        .bottom_0()
-        .bg(theme::bg_glass())
+        .left(px(1.0))
+        .right(px(1.0))
+        .bottom(px(1.0))
+        .rounded_b(px(23.0))
+        .overflow_hidden()
+        .bg(theme::bg_primary())
         .border_t_1()
         .border_color(theme::border_subtle())
         .flex()
@@ -90,15 +93,17 @@ pub fn render_settings_panel(
             div()
                 .px(px(16.0))
                 .py(px(12.0))
+                .bg(theme::bg_primary())
                 .border_b_1()
                 .border_color(theme::border_subtle())
                 .flex()
                 .items_center()
                 .justify_between()
+                .flex_shrink_0()
                 .child(
                     div()
                         .text_size(px(15.0))
-                        .font_weight(FontWeight::BOLD)
+                        .font_weight(FontWeight::SEMIBOLD)
                         .text_color(theme::text_primary())
                         .child("Settings"),
                 )
@@ -107,7 +112,7 @@ pub fn render_settings_panel(
                         .id("settings-close-btn")
                         .size(px(28.0))
                         .rounded(px(8.0))
-                        .bg(theme::bg_card())
+                        .bg(theme::bg_settings_card())
                         .border_1()
                         .border_color(theme::border_subtle())
                         .flex()
@@ -126,6 +131,8 @@ pub fn render_settings_panel(
             div()
                 .id("settings-scroll")
                 .flex_1()
+                .min_h_0()
+                .bg(theme::bg_primary())
                 .overflow_y_scroll()
                 .px(px(16.0))
                 .pb(px(20.0))
@@ -190,7 +197,7 @@ pub fn render_settings_panel(
                     div()
                         .p(px(11.0))
                         .rounded(px(12.0))
-                        .bg(theme::bg_card())
+                        .bg(theme::bg_settings_card())
                         .border_1()
                         .border_color(theme::border_subtle())
                         .flex()
@@ -239,6 +246,7 @@ pub fn render_settings_panel(
                                         } else {
                                             theme::border_subtle()
                                         })
+                                        .when(active, |el| el.shadow(vec![theme::glow_accent()]))
                                         .flex()
                                         .items_center()
                                         .justify_center()
@@ -263,7 +271,7 @@ pub fn render_settings_panel(
                     div()
                         .p(px(11.0))
                         .rounded(px(12.0))
-                        .bg(theme::bg_card())
+                        .bg(theme::bg_settings_card())
                         .border_1()
                         .border_color(theme::border_subtle())
                         .flex()
@@ -309,7 +317,10 @@ pub fn render_settings_panel(
                                         .font_weight(FontWeight::SEMIBOLD)
                                         .text_color(theme::accent())
                                         .cursor_pointer()
-                                        .hover(|s| s.border_color(theme::accent()))
+                                        .hover(|s| {
+                                            s.border_color(theme::accent())
+                                                .shadow(vec![theme::glow_soft()])
+                                        })
                                         .on_mouse_down(MouseButton::Left, move |_, window, cx| {
                                             cx.stop_propagation();
                                             on_export(window, cx);
@@ -334,7 +345,10 @@ pub fn render_settings_panel(
                                         .font_weight(FontWeight::SEMIBOLD)
                                         .text_color(theme::text_primary())
                                         .cursor_pointer()
-                                        .hover(|s| s.border_color(theme::accent()))
+                                        .hover(|s| {
+                                            s.border_color(theme::accent())
+                                                .shadow(vec![theme::glow_soft()])
+                                        })
                                         .on_mouse_down(MouseButton::Left, move |_, window, cx| {
                                             cx.stop_propagation();
                                             on_import(window, cx);
@@ -362,6 +376,18 @@ pub fn render_settings_panel(
                             .child("Password and API-key filtering is off. Anything you copy will be stored verbatim."),
                     )
                 }),
+        )
+        .with_spring(
+            "settings-panel-spring",
+            gpui::SpringAnimation::new(gpui::SpringConfig::new(360.0, 32.0, 1.0))
+                .to(if open { 1.0_f32 } else { 0.0_f32 })
+                .from(0.0_f32)
+                .with_epsilon(0.004),
+            |el, t| {
+                let clamped = t.clamp(0.0, 1.0);
+                let offset = (1.0 - clamped) * 26.0;
+                el.left(px(1.0 + offset)).opacity(clamped)
+            },
         )
         .into_any_element()
 }

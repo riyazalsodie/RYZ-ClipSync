@@ -1,5 +1,5 @@
 use gpui::prelude::*;
-use gpui::{div, px, AnyElement, Context, FontWeight, MouseButton, Render, Window};
+use gpui::{div, px, AnimationExt, AnyElement, Context, FontWeight, MouseButton, Render, Window};
 
 use ryz_clipsync_lib::backend::{AppEvent, Backend};
 use ryz_clipsync_lib::model::ClipItem;
@@ -137,12 +137,15 @@ impl Render for TrayPopup {
 
         div()
             .id("tray-popup-root")
+            .font_family(theme::FONT_FAMILY)
             .size_full()
             .p(px(6.0))
-            .rounded(px(12.0))
+            .rounded(px(14.0))
+            .overflow_hidden()
             .bg(theme::bg_secondary())
             .border_1()
-            .border_color(theme::border_tray())
+            .border_color(theme::border_hover())
+            .shadow(vec![theme::shadow_elevated(), theme::glow_soft()])
             .flex()
             .flex_col()
             .gap(px(2.0))
@@ -295,14 +298,23 @@ impl Render for TrayPopup {
                                 div()
                                     .absolute()
                                     .top(px(2.0))
-                                    .left(if auto_startup { px(18.0) } else { px(2.0) })
                                     .size(px(12.0))
                                     .rounded_full()
                                     .bg(if auto_startup {
                                         theme::accent()
                                     } else {
                                         theme::text_muted()
-                                    }),
+                                    })
+                                    .when(auto_startup, |el| el.shadow(vec![theme::glow_accent()]))
+                                    .with_spring(
+                                        "tray-startup-knob",
+                                        gpui::SpringAnimation::new(gpui::SpringConfig::new(
+                                            460.0, 30.0, 1.0,
+                                        ))
+                                        .to(if auto_startup { px(18.0) } else { px(2.0) })
+                                        .with_epsilon(0.15),
+                                        |knob, left| knob.left(left),
+                                    ),
                             ),
                     ),
             )
@@ -317,5 +329,11 @@ impl Render for TrayPopup {
                     let _ = backend_quit.events.send(AppEvent::Quit);
                 },
             ))
+            .with_animation(
+                "tray-slide-up",
+                gpui::Animation::new(std::time::Duration::from_millis(170))
+                    .with_easing(gpui::ease_out_quint()),
+                |el, t| el.opacity(t).mt(px((1.0 - t) * 8.0)),
+            )
     }
 }

@@ -57,6 +57,10 @@ fn open_main_window(
     };
 
     let task = cx.open_window(options, |window, cx| {
+        let raw = HasWindowHandle::window_handle(window)
+            .ok()
+            .map(|h| h.as_raw());
+        platform::configure_frameless_rounded_window(raw);
         let view = cx.new(|cx| MainWindow::new(backend, cx));
         let focus = view.read(cx).focus_handle(cx);
         window.focus(&focus, cx);
@@ -97,6 +101,10 @@ fn open_tray_popup(
     };
 
     let task = cx.open_window(options, |window, cx| {
+        let raw = HasWindowHandle::window_handle(window)
+            .ok()
+            .map(|h| h.as_raw());
+        platform::configure_frameless_rounded_window(raw);
         cx.new(|cx| {
             cx.observe_window_activation(window, |_, window, _| {
                 if !window.is_window_active() {
@@ -156,6 +164,7 @@ fn show_or_open_main(
                 let raw = HasWindowHandle::window_handle(window)
                     .ok()
                     .map(|h| h.as_raw());
+                platform::configure_frameless_rounded_window(raw);
                 platform::set_window_visible(raw, true);
                 window.activate_window();
             })
@@ -194,6 +203,7 @@ fn toggle_main(
                 let raw = HasWindowHandle::window_handle(window)
                     .ok()
                     .map(|h| h.as_raw());
+                platform::configure_frameless_rounded_window(raw);
                 platform::set_window_visible(raw, true);
                 window.activate_window();
             }
@@ -246,10 +256,13 @@ fn main() {
     gpui_platform::application()
         .with_assets(assets::Assets)
         .run(move |cx: &mut App| {
-            // Try loading bundled Inter variable font; silently fall back to system UI font.
-            let _ = cx
+            // Load bundled Inter TrueType font (DirectWrite-compatible); fall back to system UI font on error.
+            if let Err(err) = cx
                 .text_system()
-                .add_fonts(vec![std::borrow::Cow::Borrowed(assets::INTER_FONT)]);
+                .add_fonts(vec![std::borrow::Cow::Borrowed(assets::INTER_FONT)])
+            {
+                eprintln!("ClipSync: could not load bundled Inter font: {err}");
+            }
 
             cx.on_app_quit({
                 let state = state_on_quit.clone();

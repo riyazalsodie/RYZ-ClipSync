@@ -1,5 +1,5 @@
 use gpui::prelude::*;
-use gpui::{div, px, rgb, svg, AnyElement, App, Hsla, SharedString, Window};
+use gpui::{div, px, rgb, svg, AnimationExt, AnyElement, App, Hsla, SharedString, Window};
 
 use ryz_clipsync_lib::model::now_ms;
 use crate::theme;
@@ -57,6 +57,8 @@ pub fn toggle_switch(
     checked: bool,
     on_toggle: impl Fn(&mut Window, &mut App) + 'static,
 ) -> AnyElement {
+    let id_str: SharedString = id.into();
+    let knob_id: SharedString = format!("knob-{id_str}").into();
     let track_bg = if checked {
         theme::accent_strong()
     } else {
@@ -72,10 +74,10 @@ pub fn toggle_switch(
     } else {
         theme::text_muted()
     };
-    let knob_left = if checked { px(18.0) } else { px(2.0) };
+    let target_left = if checked { px(18.0) } else { px(2.0) };
 
     div()
-        .id(id.into())
+        .id(id_str)
         .w(px(36.0))
         .h(px(20.0))
         .flex_shrink_0()
@@ -93,10 +95,17 @@ pub fn toggle_switch(
             div()
                 .absolute()
                 .top(px(2.0))
-                .left(knob_left)
                 .size(px(14.0))
                 .rounded_full()
-                .bg(knob_color),
+                .bg(knob_color)
+                .when(checked, |this| this.shadow(vec![theme::glow_accent()]))
+                .with_spring(
+                    knob_id,
+                    gpui::SpringAnimation::new(gpui::SpringConfig::new(460.0, 30.0, 1.0))
+                        .to(target_left)
+                        .with_epsilon(0.15),
+                    |knob, left| knob.left(left),
+                ),
         )
         .into_any_element()
 }

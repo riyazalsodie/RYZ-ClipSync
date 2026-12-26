@@ -4,9 +4,10 @@ use std::time::Duration;
 
 use gpui::prelude::*;
 use gpui::{
-    div, img, px, AnyElement, Context, Entity, FocusHandle, Focusable, FontWeight, ImageSource,
-    KeyDownEvent, MouseButton, ObjectFit, Render, RenderImage, Resource, ScrollHandle,
-    Subscription, Window,
+    div, ease_out_quint, img, linear_color_stop, linear_gradient, pulsating_between, px, rgb,
+    sampled_easing, Animation, AnimationExt, AnyElement, Context, Entity, FocusHandle, Focusable,
+    FontWeight, ImageSource, KeyDownEvent, MouseButton, ObjectFit, Render, RenderImage, Resource,
+    ScrollHandle, SpringAnimation, SpringConfig, Subscription, Transformation, Window,
 };
 use raw_window_handle::HasWindowHandle;
 
@@ -57,6 +58,11 @@ pub struct MainWindow {
     scroll_handle: ScrollHandle,
     image_cache: HashMap<String, Option<Arc<RenderImage>>>,
     settings_open: bool,
+    settings_mounted: bool,
+    settings_gen: u64,
+    list_anim_gen: u64,
+    menu_gen: u64,
+    modal_gen: u64,
     confirm_open: bool,
     export_open: bool,
     import_open: bool,
@@ -85,7 +91,9 @@ impl MainWindow {
         let auto_startup = backend.get_auto_startup();
         let onboarding_open = !backend.onboarded();
 
-        let search_input = cx.new(|cx| TextInput::new("search-input", "Search clipboard...", cx));
+        let search_input = cx.new(|cx| {
+            TextInput::new("search-input", "Search clipboard...", cx).leading_padding(36.0)
+        });
         let page_input = cx.new(|cx| {
             let mut input = TextInput::new("page-input", "1", cx)
                 .numeric_only(true)
@@ -99,6 +107,7 @@ impl MainWindow {
             if let TextInputEvent::Change(val) = event {
                 this.query = val.clone();
                 this.page = 1;
+                this.list_anim_gen += 1;
                 this.sync_page_input(cx);
                 this.scroll_handle.set_offset(gpui::point(px(0.0), px(0.0)));
                 cx.notify();
@@ -131,6 +140,11 @@ impl MainWindow {
             scroll_handle: ScrollHandle::new(),
             image_cache: HashMap::new(),
             settings_open: false,
+            settings_mounted: false,
+            settings_gen: 0,
+            list_anim_gen: 0,
+            menu_gen: 0,
+            modal_gen: 0,
             confirm_open: false,
             export_open: false,
             import_open: false,
@@ -228,9 +242,34 @@ impl MainWindow {
             .update(cx, |input, cx| input.set_value(value, cx));
     }
 
+    fn set_settings_open(&mut self, open: bool, cx: &mut Context<Self>) {
+        self.settings_gen += 1;
+        let gen = self.settings_gen;
+        self.settings_open = open;
+        if open {
+            self.settings_mounted = true;
+            cx.notify();
+        } else {
+            cx.notify();
+            cx.spawn(async move |this, cx| {
+                cx.background_executor()
+                    .timer(Duration::from_millis(260))
+                    .await;
+                let _ = this.update(cx, |this, cx| {
+                    if !this.settings_open && this.settings_gen == gen {
+                        this.settings_mounted = false;
+                        cx.notify();
+                    }
+                });
+            })
+            .detach();
+        }
+    }
+
     fn go_to_page(&mut self, next: usize, cx: &mut Context<Self>) {
         let clamped = next.clamp(1, self.total_pages());
         self.page = clamped;
+        self.list_anim_gen += 1;
         self.sync_page_input(cx);
         self.scroll_handle.set_offset(gpui::point(px(0.0), px(0.0)));
         cx.notify();
@@ -335,6 +374,7 @@ impl MainWindow {
             return;
         }
         self.export_state.reset(cx);
+        self.modal_gen += 1;
         self.export_open = true;
         cx.notify();
     }
@@ -416,6 +456,7 @@ impl MainWindow {
                     return;
                 }
                 this.import_state.open_with(result, cx);
+                this.modal_gen += 1;
                 this.import_open = true;
                 cx.notify();
             });
@@ -503,13 +544,15 @@ impl MainWindow {
                 self.confirm_open = false;
                 self.export_open = false;
                 self.import_open = false;
-                self.settings_open = false;
-                cx.notify();
+                if self.settings_open {
+                    self.set_settings_open(false, cx);
+                } else {
+                    cx.notify();
+                }
             }
             "," if cmd => {
                 if !self.onboarding_open {
-                    self.settings_open = !self.settings_open;
-                    cx.notify();
+                    self.set_settings_open(!self.settings_open, cx);
                 }
             }
             "f" if cmd => {
@@ -521,14 +564,60 @@ impl MainWindow {
         }
     }
 
-    fn render_title_bar(&self, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render_title_bar(&self, window: &Window, cx: &mut Context<Self>) -> impl IntoElement {
         let settings_open = self.settings_open;
         let always_on_top = self.always_on_top;
+        let win_active = window.is_window_active();
+
+        let logo_box = div()
+            .size(px(24.0))
+            .rounded(px(7.0))
+            .bg(theme::bg_card())
+            .border_1()
+            .border_color(theme::border_subtle())
+            .shadow(vec![theme::glow_soft()])
+            .overflow_hidden()
+            .flex()
+            .items_center()
+            .justify_center()
+            .child(
+                img(ImageSource::Resource(Resource::Embedded("logo.png".into())))
+                    .size(px(20.0)),
+            );
+
+        let logo_el: AnyElement = if win_active {
+            logo_box
+                .with_animation(
+                    "logo-glow-pulse",
+                    Animation::new(Duration::from_millis(3000))
+                        .repeat()
+                        .with_max_fps(30.0)
+                        .with_easing(pulsating_between(0.0, 1.0)),
+                    |el, p| {
+                        let alpha = (20.0_f32 + p * 56.0_f32).clamp(0.0, 255.0) as u8;
+                        let glow = gpui::BoxShadow {
+                            color: gpui::rgba(0x00ff_8800_u32 | alpha as u32).into(),
+                            offset: gpui::point(px(0.0), px(0.0)),
+                            blur_radius: px(10.0 + p * 8.0),
+                            spread_radius: px(0.0),
+                            inset: false,
+                        };
+                        let border_alpha = (24.0_f32 + p * 56.0_f32).clamp(0.0, 255.0) as u8;
+                        el.shadow(vec![glow])
+                            .border_color(gpui::rgba(0x00ff_8800_u32 | border_alpha as u32))
+                    },
+                )
+                .into_any_element()
+        } else {
+            logo_box.into_any_element()
+        };
 
         div()
             .id("title-bar")
+            .relative()
             .h(px(48.0))
             .px(px(14.0))
+            .rounded_t(px(23.0))
             .flex_shrink_0()
             .bg(theme::bg_titlebar())
             .border_b_1()
@@ -541,25 +630,29 @@ impl MainWindow {
             })
             .child(
                 div()
+                    .absolute()
+                    .bottom(px(0.0))
+                    .left(px(16.0))
+                    .right(px(16.0))
+                    .h(px(1.0))
+                    .flex()
+                    .child(div().flex_1().h_full().bg(linear_gradient(
+                        90.0,
+                        linear_color_stop(gpui::rgba(0x00ff_8800), 0.0),
+                        linear_color_stop(gpui::rgba(0x00ff_8838), 1.0),
+                    )))
+                    .child(div().flex_1().h_full().bg(linear_gradient(
+                        90.0,
+                        linear_color_stop(gpui::rgba(0x00ff_8838), 0.0),
+                        linear_color_stop(gpui::rgba(0x00ff_8800), 1.0),
+                    ))),
+            )
+            .child(
+                div()
                     .flex()
                     .items_center()
                     .gap(px(9.0))
-                    .child(
-                        div()
-                            .size(px(22.0))
-                            .rounded(px(7.0))
-                            .bg(theme::bg_card())
-                            .border_1()
-                            .border_color(theme::border_subtle())
-                            .overflow_hidden()
-                            .flex()
-                            .items_center()
-                            .justify_center()
-                            .child(
-                                img(ImageSource::Resource(Resource::Embedded("logo.png".into())))
-                                    .size(px(18.0)),
-                            ),
-                    )
+                    .child(logo_el)
                     .child(
                         div()
                             .text_size(px(12.5))
@@ -572,83 +665,107 @@ impl MainWindow {
                 div()
                     .flex()
                     .items_center()
-                    .gap(px(6.0))
+                    .gap(px(7.0))
                     .child(
                         div()
                             .id("btn-settings")
-                            .size(px(26.0))
-                            .rounded(px(7.0))
+                            .size(px(24.0))
+                            .rounded_full()
                             .bg(if settings_open {
                                 theme::accent_soft()
                             } else {
-                                theme::bg_card()
+                                theme::dot_plate()
                             })
                             .border_1()
                             .border_color(if settings_open {
-                                theme::accent()
+                                theme::border_active()
                             } else {
-                                theme::border_subtle()
+                                gpui::rgba(0x0000_0000).into()
                             })
+                            .when(settings_open, |el| el.shadow(vec![theme::glow_accent()]))
                             .flex()
                             .items_center()
                             .justify_center()
                             .cursor_pointer()
-                            .hover(|s| s.border_color(theme::border_hover()))
+                            .hover(|s| {
+                                s.bg(theme::dot_plate_hover())
+                                    .shadow(vec![theme::glow_soft()])
+                            })
                             .on_mouse_down(
                                 MouseButton::Left,
                                 cx.listener(|this, _, _, cx| {
                                     cx.stop_propagation();
-                                    this.settings_open = !this.settings_open;
                                     this.menu = None;
-                                    cx.notify();
+                                    this.set_settings_open(!this.settings_open, cx);
                                 }),
                             )
-                            .child(svg_icon(
-                                "icons/gear.svg",
-                                12.0,
-                                if settings_open {
-                                    theme::accent()
-                                } else {
-                                    theme::text_secondary()
-                                },
-                            )),
+                            .child(
+                                gpui::svg()
+                                    .path("icons/gear.svg")
+                                    .size(px(12.0))
+                                    .flex_shrink_0()
+                                    .text_color(if settings_open {
+                                        theme::accent()
+                                    } else {
+                                        theme::text_secondary()
+                                    })
+                                    .with_spring(
+                                        "settings-gear-spin",
+                                        SpringAnimation::new(SpringConfig::new(260.0, 20.0, 1.0))
+                                            .to(if settings_open {
+                                                std::f32::consts::FRAC_PI_2
+                                            } else {
+                                                0.0_f32
+                                            })
+                                            .with_epsilon(0.002),
+                                        |el, angle| {
+                                            el.with_transformation(Transformation::rotate(
+                                                gpui::radians(angle),
+                                            ))
+                                        },
+                                    ),
+                            ),
                     )
                     .child(
                         div()
                             .id("btn-pin-window")
-                            .size(px(26.0))
-                            .rounded(px(7.0))
+                            .size(px(24.0))
+                            .rounded_full()
                             .bg(if always_on_top {
-                                theme::accent_soft()
-                            } else {
-                                theme::bg_card()
-                            })
-                            .border_1()
-                            .border_color(if always_on_top {
                                 theme::accent()
                             } else {
-                                theme::border_subtle()
+                                theme::dot_plate()
                             })
+                            .when(always_on_top, |el| el.shadow(vec![theme::glow_accent_strong()]))
                             .flex()
                             .items_center()
                             .justify_center()
                             .cursor_pointer()
-                            .hover(|s| s.border_color(theme::border_hover()))
+                            .hover(|s| {
+                                if always_on_top {
+                                    s.shadow(vec![theme::glow_accent_strong()])
+                                } else {
+                                    s.bg(theme::dot_plate_hover())
+                                        .shadow(vec![theme::glow_soft()])
+                                }
+                            })
                             .on_mouse_down(
                                 MouseButton::Left,
                                 cx.listener(|this, _, window, cx| {
                                     cx.stop_propagation();
                                     this.always_on_top = !this.always_on_top;
-                                    let raw = HasWindowHandle::window_handle(window).ok().map(|h| h.as_raw());
+                                    let raw = HasWindowHandle::window_handle(window)
+                                        .ok()
+                                        .map(|h| h.as_raw());
                                     platform::set_window_always_on_top(raw, this.always_on_top);
                                     cx.notify();
                                 }),
                             )
                             .child(svg_icon(
                                 "icons/pin.svg",
-                                12.0,
+                                11.5,
                                 if always_on_top {
-                                    theme::accent()
+                                    rgb(0x000000).into()
                                 } else {
                                     theme::text_secondary()
                                 },
@@ -657,41 +774,40 @@ impl MainWindow {
                     .child(
                         div()
                             .id("btn-minimize")
-                            .size(px(26.0))
-                            .rounded(px(7.0))
-                            .bg(theme::bg_card())
-                            .border_1()
-                            .border_color(theme::border_subtle())
+                            .ml(px(2.0))
+                            .size(px(16.0))
+                            .rounded_full()
+                            .bg(theme::dot_minimize())
                             .flex()
                             .items_center()
                             .justify_center()
                             .cursor_pointer()
-                            .hover(|s| s.bg(theme::bg_hover_green()).border_color(theme::border_hover()))
+                            .hover(|s| s.shadow(vec![theme::glow_minimize()]))
                             .on_mouse_down(MouseButton::Left, |_, window, cx| {
                                 cx.stop_propagation();
                                 window.minimize_window();
                             })
-                            .child(svg_icon("icons/minus.svg", 12.0, theme::text_secondary())),
+                            .child(svg_icon("icons/minus.svg", 8.5, rgb(0x2a1d00).into())),
                     )
                     .child(
                         div()
                             .id("btn-close")
-                            .size(px(26.0))
-                            .rounded(px(7.0))
-                            .bg(theme::bg_card())
-                            .border_1()
-                            .border_color(theme::border_subtle())
+                            .size(px(16.0))
+                            .rounded_full()
+                            .bg(theme::dot_close())
                             .flex()
                             .items_center()
                             .justify_center()
                             .cursor_pointer()
-                            .hover(|s| s.bg(theme::bg_hover_danger()).border_color(theme::border_danger()))
+                            .hover(|s| s.shadow(vec![theme::glow_close()]))
                             .on_mouse_down(MouseButton::Left, |_, window, cx| {
                                 cx.stop_propagation();
                                 platform::show_tray_notification();
                                 #[cfg(windows)]
                                 {
-                                    let raw = HasWindowHandle::window_handle(window).ok().map(|h| h.as_raw());
+                                    let raw = HasWindowHandle::window_handle(window)
+                                        .ok()
+                                        .map(|h| h.as_raw());
                                     platform::set_window_visible(raw, false);
                                 }
                                 #[cfg(not(windows))]
@@ -699,7 +815,7 @@ impl MainWindow {
                                     window.remove_window();
                                 }
                             })
-                            .child(svg_icon("icons/close.svg", 12.0, theme::text_secondary())),
+                            .child(svg_icon("icons/close.svg", 8.5, rgb(0x3a0705).into())),
                     ),
             )
     }
@@ -708,6 +824,7 @@ impl MainWindow {
         &mut self,
         history_index: usize,
         display_index: usize,
+        slot: usize,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let Some(item) = self.history.get(history_index).cloned() else {
@@ -746,11 +863,14 @@ impl MainWindow {
             None
         };
 
-        div()
+        let card = div()
             .id(format!("clip-card-{history_index}"))
+            .relative()
+            .overflow_hidden()
             .w_full()
             .p(px(12.0))
-            .rounded(px(14.0))
+            .pl(if pinned { px(15.0) } else { px(12.0) })
+            .rounded(px(16.0))
             .bg(bg)
             .border_1()
             .border_color(border)
@@ -760,6 +880,7 @@ impl MainWindow {
             .hover(|s| {
                 s.bg(theme::bg_card_hover())
                     .border_color(theme::border_hover())
+                    .shadow(vec![theme::glow_soft()])
             })
             .on_mouse_down(
                 MouseButton::Left,
@@ -775,6 +896,7 @@ impl MainWindow {
                 MouseButton::Right,
                 cx.listener(move |this, event: &gpui::MouseDownEvent, _, cx| {
                     cx.stop_propagation();
+                    this.menu_gen += 1;
                     this.menu = Some(MenuState {
                         x: f32::from(event.position.x),
                         y: f32::from(event.position.y),
@@ -785,6 +907,19 @@ impl MainWindow {
                     cx.notify();
                 }),
             )
+            .when(pinned, |this| {
+                this.child(
+                    div()
+                        .absolute()
+                        .left_0()
+                        .top(px(6.0))
+                        .bottom(px(6.0))
+                        .w(px(2.5))
+                        .rounded_r(px(2.0))
+                        .bg(theme::accent())
+                        .shadow(vec![theme::glow_accent()]),
+                )
+            })
             .child(
                 div()
                     .flex()
@@ -965,8 +1100,19 @@ impl MainWindow {
                             )
                             .child("Tap"),
                     ),
+            );
+
+        if slot < 12 {
+            card.with_animation(
+                ("clip-card-in", self.list_anim_gen * 64 + slot as u64),
+                Animation::new(Duration::from_millis(200 + (slot as u64) * 22))
+                    .with_easing(ease_out_quint()),
+                |el, t| el.opacity(t).mt(px((1.0 - t) * 10.0)),
             )
             .into_any_element()
+        } else {
+            card.into_any_element()
+        }
     }
 
     fn render_context_menu(&self, window: &Window, cx: &mut Context<Self>) -> AnyElement {
@@ -1041,10 +1187,11 @@ impl MainWindow {
                     .top(px(top))
                     .w(px(menu_w))
                     .p(px(5.0))
-                    .rounded(px(12.0))
+                    .rounded(px(14.0))
                     .bg(theme::bg_elevated())
                     .border_1()
                     .border_color(theme::border_hover())
+                    .shadow(vec![theme::shadow_elevated(), theme::glow_soft()])
                     .flex()
                     .flex_col()
                     .gap(px(2.0))
@@ -1077,7 +1224,13 @@ impl MainWindow {
                         ))
                     })
                     .child(div().my(px(3.0)).h(px(1.0)).bg(theme::border_subtle()))
-                    .child(item_row("ctx-delete", "icons/trash.svg", "Delete", true, "delete", cx)),
+                    .child(item_row("ctx-delete", "icons/trash.svg", "Delete", true, "delete", cx))
+                    .with_animation(
+                        ("ctx-menu-in", self.menu_gen),
+                        Animation::new(Duration::from_millis(160))
+                            .with_easing(ease_out_quint()),
+                        move |el, t| el.top(px(top - (1.0 - t) * 6.0)).opacity(t),
+                    ),
             )
             .into_any_element()
     }
@@ -1183,7 +1336,8 @@ impl Render for MainWindow {
         } else {
             let cards: Vec<AnyElement> = page_slice
                 .into_iter()
-                .map(|(h_idx, d_idx)| self.render_clip_card(h_idx, d_idx, cx))
+                .enumerate()
+                .map(|(slot, (h_idx, d_idx))| self.render_clip_card(h_idx, d_idx, slot, cx))
                 .collect();
             div()
                 .flex()
@@ -1193,21 +1347,46 @@ impl Render for MainWindow {
                 .into_any_element()
         };
 
-        let toast_message = self.toast.as_ref().map(|(m, _)| m.clone());
+        let toast_pair = self.toast.as_ref().map(|(m, g)| (m.clone(), *g));
+        let search_focused = self.search_input.read(cx).focus_handle(cx).is_focused(window);
+        let win_active = window.is_window_active();
         let entity_for_settings = cx.entity().clone();
         let entity_for_export = cx.entity().clone();
         let entity_for_import = cx.entity().clone();
         let entity_for_confirm = cx.entity().clone();
         let entity_for_ob = cx.entity().clone();
 
+        let status_dot_base = div().size(px(8.0)).rounded_full().bg(if self.monitoring {
+            theme::accent()
+        } else {
+            theme::warning()
+        });
+        let status_dot: AnyElement = if self.monitoring && win_active {
+            status_dot_base
+                .shadow(vec![theme::glow_accent()])
+                .with_animation(
+                    "status-dot-pulse",
+                    Animation::new(Duration::from_millis(2000))
+                        .repeat()
+                        .with_max_fps(30.0)
+                        .with_easing(pulsating_between(0.4, 1.0)),
+                    |el, opacity| el.opacity(opacity),
+                )
+                .into_any_element()
+        } else {
+            status_dot_base.into_any_element()
+        };
+
         div()
             .id("root-container")
             .track_focus(&self.root_focus)
+            .font_family(theme::FONT_FAMILY)
             .relative()
             .size_full()
+            .rounded(px(24.0))
             .bg(theme::bg_primary())
             .border_1()
-            .border_color(theme::border_subtle())
+            .border_color(theme::border_hover())
             .flex()
             .flex_col()
             .overflow_hidden()
@@ -1223,7 +1402,7 @@ impl Render for MainWindow {
                 }),
             )
             // Title bar
-            .child(self.render_title_bar(cx))
+            .child(self.render_title_bar(window, cx))
             // Search bar
             .child(
                 div()
@@ -1240,8 +1419,16 @@ impl Render for MainWindow {
                             .child(
                                 div()
                                     .absolute()
-                                    .right(px(10.0))
-                                    .child(svg_icon("icons/search.svg", 14.0, theme::text_muted())),
+                                    .left(px(13.0))
+                                    .child(svg_icon(
+                                        "icons/search.svg",
+                                        14.0,
+                                        if search_focused {
+                                            theme::accent()
+                                        } else {
+                                            theme::text_muted()
+                                        },
+                                    )),
                             ),
                     ),
             )
@@ -1282,11 +1469,13 @@ impl Render for MainWindow {
                                 theme::text_secondary()
                             })
                             .cursor_pointer()
+                            .hover(|s| s.border_color(theme::border_hover()))
                             .on_mouse_down(
                                 MouseButton::Left,
                                 cx.listener(|this, _, _, cx| {
                                     this.tab = Tab::All;
                                     this.page = 1;
+                                    this.list_anim_gen += 1;
                                     this.sync_page_input(cx);
                                     this.scroll_handle.set_offset(gpui::point(px(0.0), px(0.0)));
                                     cx.notify();
@@ -1332,11 +1521,13 @@ impl Render for MainWindow {
                                 theme::text_secondary()
                             })
                             .cursor_pointer()
+                            .hover(|s| s.border_color(theme::border_hover()))
                             .on_mouse_down(
                                 MouseButton::Left,
                                 cx.listener(|this, _, _, cx| {
                                     this.tab = Tab::Pinned;
                                     this.page = 1;
+                                    this.list_anim_gen += 1;
                                     this.sync_page_input(cx);
                                     this.scroll_handle.set_offset(gpui::point(px(0.0), px(0.0)));
                                     cx.notify();
@@ -1377,11 +1568,7 @@ impl Render for MainWindow {
                             .flex()
                             .items_center()
                             .gap(px(7.0))
-                            .child(div().size(px(8.0)).rounded_full().bg(if self.monitoring {
-                                theme::accent()
-                            } else {
-                                theme::warning()
-                            }))
+                            .child(status_dot)
                             .child(
                                 div()
                                     .text_size(px(11.5))
@@ -1418,6 +1605,7 @@ impl Render for MainWindow {
                                 cx.listener(|this, _, _, cx| {
                                     cx.stop_propagation();
                                     if !this.history.is_empty() {
+                                        this.modal_gen += 1;
                                         this.confirm_open = true;
                                         cx.notify();
                                     }
@@ -1433,6 +1621,7 @@ impl Render for MainWindow {
                     .id("clip-scroll")
                     .track_scroll(&self.scroll_handle)
                     .flex_1()
+                    .min_h_0()
                     .overflow_y_scroll()
                     .px(px(14.0))
                     .pb(px(10.0))
@@ -1519,7 +1708,7 @@ impl Render for MainWindow {
                     ),
             )
             // Settings drawer
-            .when(self.settings_open, |this| {
+            .when(self.settings_mounted, |this| {
                 let e_close = entity_for_settings.clone();
                 let e_toggle = entity_for_settings.clone();
                 let e_startup = entity_for_settings.clone();
@@ -1528,12 +1717,12 @@ impl Render for MainWindow {
                 let e_imp = entity_for_settings.clone();
 
                 this.child(render_settings_panel(
+                    self.settings_open,
                     &self.settings,
                     self.auto_startup,
                     move |_, cx| {
                         e_close.update(cx, |this, cx| {
-                            this.settings_open = false;
-                            cx.notify();
+                            this.set_settings_open(false, cx);
                         });
                     },
                     move |key, value, _, cx| {
@@ -1561,6 +1750,7 @@ impl Render for MainWindow {
                             this.settings = s;
                             this.history = h;
                             this.page = 1;
+                            this.list_anim_gen += 1;
                             this.sync_page_input(cx);
                             let msg = if days == 0 {
                                 "Clips are kept forever".to_string()
@@ -1583,6 +1773,7 @@ impl Render for MainWindow {
                 let e_close = entity_for_confirm.clone();
                 let e_ok = entity_for_confirm.clone();
                 this.child(render_confirm_modal(
+                    self.modal_gen,
                     move |_, cx| {
                         e_close.update(cx, |this, cx| {
                             this.confirm_open = false;
@@ -1609,6 +1800,7 @@ impl Render for MainWindow {
                 let e_pwd = entity_for_export.clone();
                 let e_sub = entity_for_export.clone();
                 this.child(render_export_modal(
+                    self.modal_gen,
                     &self.export_state,
                     move |_, cx| {
                         e_close.update(cx, |this, cx| {
@@ -1647,6 +1839,7 @@ impl Render for MainWindow {
                 let e_mode = entity_for_import.clone();
                 let e_sub = entity_for_import.clone();
                 this.child(render_import_modal(
+                    self.modal_gen,
                     &self.import_state,
                     move |_, cx| {
                         e_close.update(cx, |this, cx| {
@@ -1734,11 +1927,12 @@ impl Render for MainWindow {
                 this.child(self.render_context_menu(window, cx))
             })
             // Toast notification
-            .when_some(toast_message, |this, msg| {
+            .when_some(toast_pair, |this, (msg, gen)| {
+                let (toast_dur, toast_ease) =
+                    sampled_easing(SpringConfig::new(320.0, 22.0, 1.0), 0.005);
                 this.child(
                     div()
                         .absolute()
-                        .bottom(px(58.0))
                         .left_0()
                         .right_0()
                         .flex()
@@ -1751,6 +1945,7 @@ impl Render for MainWindow {
                                 .bg(theme::bg_elevated())
                                 .border_1()
                                 .border_color(theme::border_active())
+                                .shadow(vec![theme::shadow_elevated(), theme::glow_soft()])
                                 .flex()
                                 .items_center()
                                 .gap(px(7.0))
@@ -1759,6 +1954,11 @@ impl Render for MainWindow {
                                 .text_color(theme::accent())
                                 .child(svg_icon("icons/check.svg", 13.0, theme::accent()))
                                 .child(msg),
+                        )
+                        .with_animation(
+                            ("toast-pop", gen),
+                            Animation::new(toast_dur).with_easing(toast_ease),
+                            |el, t| el.bottom(px(34.0 + t * 24.0)).opacity(t.clamp(0.0, 1.0)),
                         ),
                 )
             })

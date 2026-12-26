@@ -1,7 +1,7 @@
 use gpui::prelude::*;
 use gpui::{
-    div, img, linear_color_stop, linear_gradient, px, rgb, AnyElement, App, FontWeight,
-    ImageSource, MouseButton, Resource, Window,
+    div, img, linear_color_stop, linear_gradient, px, rgb, AnimationExt, AnyElement, App,
+    FontWeight, ImageSource, MouseButton, Resource, Window,
 };
 
 use crate::theme;
@@ -223,6 +223,12 @@ pub fn render_onboarding(
                                         .truncate()
                                         .child(OB_DEMO_TEXT),
                                 ),
+                        )
+                        .with_animation(
+                            ("ob-demo-reveal", 0u64),
+                            gpui::Animation::new(std::time::Duration::from_millis(240))
+                                .with_easing(gpui::ease_out_quint()),
+                            |el, t| el.opacity(t).mt(px((1.0 - t) * 8.0)),
                         ),
                 )
             })
@@ -529,7 +535,9 @@ pub fn render_onboarding(
     div()
         .id("onboarding-overlay")
         .absolute()
-        .inset_0()
+        .inset(px(1.0))
+        .rounded(px(23.0))
+        .overflow_hidden()
         .bg(theme::bg_primary())
         .p(px(22.0))
         .flex()
@@ -559,7 +567,13 @@ pub fn render_onboarding(
                 .flex_col()
                 .justify_center()
                 .py(px(16.0))
-                .child(body),
+                .child(body)
+                .with_animation(
+                    ("ob-step", step),
+                    gpui::Animation::new(std::time::Duration::from_millis(240))
+                        .with_easing(gpui::ease_out_quint()),
+                    |el, t| el.opacity(t).mt(px((1.0 - t) * 12.0)),
+                ),
         )
         .child(
             div()

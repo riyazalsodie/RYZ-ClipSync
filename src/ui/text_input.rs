@@ -1,7 +1,9 @@
+use std::time::Duration;
+
 use gpui::prelude::*;
 use gpui::{
-    div, px, ClipboardItem, Context, EventEmitter, FocusHandle, Focusable, KeyDownEvent,
-    MouseButton, Render, SharedString, Window,
+    div, pulsating_between, px, Animation, AnimationExt, ClipboardItem, Context, EventEmitter,
+    FocusHandle, Focusable, KeyDownEvent, MouseButton, Render, SharedString, Window,
 };
 
 use crate::theme;
@@ -23,6 +25,7 @@ pub struct TextInput {
     centered: bool,
     font_size: f32,
     height: f32,
+    leading_pad: f32,
     focus_handle: FocusHandle,
 }
 
@@ -51,6 +54,7 @@ impl TextInput {
             centered: false,
             font_size: 13.0,
             height: 36.0,
+            leading_pad: 10.0,
             focus_handle: cx.focus_handle(),
         }
     }
@@ -73,6 +77,11 @@ impl TextInput {
     pub fn compact(mut self, height: f32, font_size: f32) -> Self {
         self.height = height;
         self.font_size = font_size;
+        self
+    }
+
+    pub fn leading_padding(mut self, pad: f32) -> Self {
+        self.leading_pad = pad;
         self
     }
 
@@ -335,16 +344,40 @@ impl Render for TextInput {
             theme::border_subtle()
         };
 
+        let caret = |id: SharedString, height_px: f32| {
+            div()
+                .w(px(1.5))
+                .h(px(height_px))
+                .flex_shrink_0()
+                .rounded_full()
+                .bg(theme::accent())
+                .with_animation(
+                    id,
+                    Animation::new(Duration::from_millis(1000))
+                        .repeat()
+                        .with_max_fps(20.0)
+                        .with_easing(pulsating_between(0.15, 1.0)),
+                    |el, opacity| el.opacity(opacity),
+                )
+        };
+        let caret_id_empty: SharedString = format!("{}-caret-empty", self.id).into();
+        let caret_id_inline: SharedString = format!("{}-caret-inline", self.id).into();
+
         div()
             .id(self.id.clone())
             .track_focus(&self.focus_handle)
+            .font_family(theme::FONT_FAMILY)
             .w_full()
             .h(px(self.height))
-            .px(px(10.0))
-            .rounded(px(10.0))
+            .pl(px(self.leading_pad))
+            .pr(px(10.0))
+            .rounded(px(12.0))
             .bg(bg)
             .border_1()
             .border_color(border)
+            .when(focused, |this| {
+                this.shadow(vec![theme::glow_focus_ring(), theme::glow_soft()])
+            })
             .flex()
             .items_center()
             .when(self.centered, |this| this.justify_center())
@@ -368,7 +401,7 @@ impl Render for TextInput {
                     .flex()
                     .items_center()
                     .when(focused, |this| {
-                        this.child(div().w(px(1.5)).h(px(self.font_size + 2.0)).bg(theme::accent()))
+                        this.child(caret(caret_id_empty, self.font_size + 2.0))
                     })
                     .child(
                         div()
@@ -393,13 +426,7 @@ impl Render for TextInput {
                     .min_w_0()
                     .child(div().flex_shrink_0().child(before))
                     .when(focused, |this| {
-                        this.child(
-                            div()
-                                .w(px(1.5))
-                                .h(px(self.font_size + 2.0))
-                                .flex_shrink_0()
-                                .bg(theme::accent()),
-                        )
+                        this.child(caret(caret_id_inline, self.font_size + 2.0))
                     })
                     .child(div().min_w_0().truncate().child(after))
                     .into_any_element()

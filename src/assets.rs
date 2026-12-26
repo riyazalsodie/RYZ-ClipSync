@@ -8,7 +8,7 @@ use smallvec::SmallVec;
 
 pub const LOGO_PNG: &[u8] = include_bytes!("../assets/logo.png");
 pub const ICON_32_PNG: &[u8] = include_bytes!("../assets/icon-32.png");
-pub const INTER_FONT: &[u8] = include_bytes!("../assets/fonts/Inter.woff2");
+pub const INTER_FONT: &[u8] = include_bytes!("../assets/fonts/Inter.ttf");
 
 pub struct Assets;
 

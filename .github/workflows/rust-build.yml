@@ -30,7 +30,7 @@ jobs:
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force -Path dist | Out-Null
-          Copy-Item target/release/ryz-clipsync.exe dist/RYZ-ClipSync-1.2.0-x64.exe
+          Copy-Item target/release/ryz-clipsync.exe dist/RYZ-ClipSync-1.2.1-x64.exe
           if (-not (Get-Command makensis -ErrorAction SilentlyContinue)) {
             $env:PATH += ";C:\Program Files (x86)\NSIS"
           }

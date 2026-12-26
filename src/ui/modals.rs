@@ -1,5 +1,5 @@
 use gpui::prelude::*;
-use gpui::{div, px, rgb, AnyElement, App, Entity, FontWeight, MouseButton, Window};
+use gpui::{div, px, rgb, AnimationExt, AnyElement, App, Entity, FontWeight, MouseButton, Window};
 
 use ryz_clipsync_lib::model::{ImportResult, SelectBackupResult};
 use crate::theme;
@@ -106,16 +106,21 @@ impl ImportModalState {
 }
 
 pub fn render_confirm_modal(
+    anim_gen: u64,
     on_close: impl Fn(&mut Window, &mut App) + 'static,
     on_confirm: impl Fn(&mut Window, &mut App) + 'static,
 ) -> AnyElement {
     let on_close_btn = std::rc::Rc::new(on_close);
     let on_close_bg = on_close_btn.clone();
+    let (card_dur, card_ease) =
+        gpui::sampled_easing(gpui::SpringConfig::new(300.0, 22.0, 1.0), 0.005);
 
     div()
         .id("confirm-modal-overlay")
         .absolute()
-        .inset_0()
+        .inset(px(1.0))
+        .rounded(px(23.0))
+        .overflow_hidden()
         .bg(theme::bg_overlay())
         .flex()
         .items_center()
@@ -124,15 +129,22 @@ pub fn render_confirm_modal(
         .on_mouse_down(MouseButton::Left, move |_, window, cx| {
             on_close_bg(window, cx);
         })
+        .with_animation(
+            ("confirm-backdrop-in", anim_gen),
+            gpui::Animation::new(std::time::Duration::from_millis(180))
+                .with_easing(gpui::ease_out_quint()),
+            |el, t| el.opacity(t),
+        )
         .child(
             div()
                 .id("confirm-modal-card")
                 .w_full()
                 .max_w(px(330.0))
-                .rounded(px(20.0))
+                .rounded(px(24.0))
                 .bg(theme::bg_secondary())
                 .border_1()
                 .border_color(theme::border_danger())
+                .shadow(vec![theme::shadow_elevated(), theme::glow_danger()])
                 .p(px(22.0))
                 .flex()
                 .flex_col()
@@ -212,12 +224,18 @@ pub fn render_confirm_modal(
                                 })
                                 .child("Delete All"),
                         ),
+                )
+                .with_animation(
+                    ("confirm-card-in", anim_gen),
+                    gpui::Animation::new(card_dur).with_easing(card_ease),
+                    |el, t| el.opacity(t.clamp(0.0, 1.0)).mt(px((1.0 - t) * 18.0)),
                 ),
         )
         .into_any_element()
 }
 
 pub fn render_export_modal(
+    anim_gen: u64,
     state: &ExportModalState,
     on_close: impl Fn(&mut Window, &mut App) + 'static,
     on_toggle_encrypt: impl Fn(&mut Window, &mut App) + 'static,
@@ -232,11 +250,15 @@ pub fn render_export_modal(
     let show_pwd = state.show_password;
     let error = state.error.clone();
     let busy = state.busy;
+    let (card_dur, card_ease) =
+        gpui::sampled_easing(gpui::SpringConfig::new(300.0, 22.0, 1.0), 0.005);
 
     div()
         .id("export-modal-overlay")
         .absolute()
-        .inset_0()
+        .inset(px(1.0))
+        .rounded(px(23.0))
+        .overflow_hidden()
         .bg(theme::bg_overlay())
         .flex()
         .items_center()
@@ -245,15 +267,22 @@ pub fn render_export_modal(
         .on_mouse_down(MouseButton::Left, move |_, window, cx| {
             on_close_bg(window, cx);
         })
+        .with_animation(
+            ("export-backdrop-in", anim_gen),
+            gpui::Animation::new(std::time::Duration::from_millis(180))
+                .with_easing(gpui::ease_out_quint()),
+            |el, t| el.opacity(t),
+        )
         .child(
             div()
                 .id("export-modal-card")
                 .w_full()
                 .max_w(px(360.0))
-                .rounded(px(20.0))
+                .rounded(px(24.0))
                 .bg(theme::bg_secondary())
                 .border_1()
                 .border_color(theme::border_hover())
+                .shadow(vec![theme::shadow_elevated(), theme::glow_soft()])
                 .p(px(20.0))
                 .flex()
                 .flex_col()
@@ -411,18 +440,26 @@ pub fn render_export_modal(
                                 })
                                 .child(if busy { "Exporting..." } else { "Export" }),
                         ),
+                )
+                .with_animation(
+                    ("export-card-in", anim_gen),
+                    gpui::Animation::new(card_dur).with_easing(card_ease),
+                    |el, t| el.opacity(t.clamp(0.0, 1.0)).mt(px((1.0 - t) * 18.0)),
                 ),
         )
         .into_any_element()
 }
 
 pub fn render_import_modal(
+    anim_gen: u64,
     state: &ImportModalState,
     on_close: impl Fn(&mut Window, &mut App) + 'static,
     on_toggle_show_pwd: impl Fn(&mut Window, &mut App) + 'static,
     on_set_mode: impl Fn(bool, &mut Window, &mut App) + Clone + 'static,
     on_submit: impl Fn(&mut Window, &mut App) + 'static,
 ) -> AnyElement {
+    let (card_dur, card_ease) =
+        gpui::sampled_easing(gpui::SpringConfig::new(300.0, 22.0, 1.0), 0.005);
     let on_close_btn = std::rc::Rc::new(on_close);
     let on_close_bg = on_close_btn.clone();
     let encrypted = state.file.as_ref().map(|f| f.is_encrypted).unwrap_or(false);
@@ -515,7 +552,9 @@ pub fn render_import_modal(
     div()
         .id("import-modal-overlay")
         .absolute()
-        .inset_0()
+        .inset(px(1.0))
+        .rounded(px(23.0))
+        .overflow_hidden()
         .bg(theme::bg_overlay())
         .flex()
         .items_center()
@@ -524,15 +563,22 @@ pub fn render_import_modal(
         .on_mouse_down(MouseButton::Left, move |_, window, cx| {
             on_close_bg(window, cx);
         })
+        .with_animation(
+            ("import-backdrop-in", anim_gen),
+            gpui::Animation::new(std::time::Duration::from_millis(180))
+                .with_easing(gpui::ease_out_quint()),
+            |el, t| el.opacity(t),
+        )
         .child(
             div()
                 .id("import-modal-card")
                 .w_full()
                 .max_w(px(360.0))
-                .rounded(px(20.0))
+                .rounded(px(24.0))
                 .bg(theme::bg_secondary())
                 .border_1()
                 .border_color(theme::border_hover())
+                .shadow(vec![theme::shadow_elevated(), theme::glow_soft()])
                 .p(px(20.0))
                 .flex()
                 .flex_col()
@@ -714,6 +760,11 @@ pub fn render_import_modal(
                                 })
                                 .child(if busy { "Restoring..." } else { "Restore" }),
                         ),
+                )
+                .with_animation(
+                    ("import-card-in", anim_gen),
+                    gpui::Animation::new(card_dur).with_easing(card_ease),
+                    |el, t| el.opacity(t.clamp(0.0, 1.0)).mt(px((1.0 - t) * 18.0)),
                 ),
         )
         .into_any_element()

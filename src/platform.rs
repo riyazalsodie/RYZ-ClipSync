@@ -158,6 +158,42 @@ pub fn set_window_visible(raw_handle: Option<raw_window_handle::RawWindowHandle>
     }
 }
 
+/// Remove the Windows 11 rectangular DWM frame border and request rounded OS
+/// corners while keeping DirectComposition transparency outside our GPUI curve.
+pub fn configure_frameless_rounded_window(
+    raw_handle: Option<raw_window_handle::RawWindowHandle>,
+) {
+    #[cfg(windows)]
+    if let Some(raw_window_handle::RawWindowHandle::Win32(handle)) = raw_handle {
+        use windows::Win32::Foundation::HWND;
+        use windows::Win32::Graphics::Dwm::{
+            DwmSetWindowAttribute, DWMWA_BORDER_COLOR, DWMWA_COLOR_NONE,
+            DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_ROUND,
+        };
+        unsafe {
+            let hwnd = HWND(handle.hwnd.get() as *mut std::ffi::c_void);
+            let border_color = DWMWA_COLOR_NONE;
+            let _ = DwmSetWindowAttribute(
+                hwnd,
+                DWMWA_BORDER_COLOR,
+                &border_color as *const _ as *const std::ffi::c_void,
+                std::mem::size_of_val(&border_color) as u32,
+            );
+            let corner_pref = DWMWCP_ROUND;
+            let _ = DwmSetWindowAttribute(
+                hwnd,
+                DWMWA_WINDOW_CORNER_PREFERENCE,
+                &corner_pref as *const _ as *const std::ffi::c_void,
+                std::mem::size_of_val(&corner_pref) as u32,
+            );
+        }
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = raw_handle;
+    }
+}
+
 /// Read the CF_HTML clipboard flavour on Windows, parsing `StartFragment` /
 /// `EndFragment` byte offsets so stored rich text matches prior versions.
 #[cfg(windows)]
