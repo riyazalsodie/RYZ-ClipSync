@@ -34,6 +34,10 @@ jobs:
           if (-not (Get-Command makensis -ErrorAction SilentlyContinue)) {
             $env:PATH += ";C:\Program Files (x86)\NSIS"
           }
+          if (-not (Get-Command makensis -ErrorAction SilentlyContinue)) {
+            choco install nsis -y --no-progress
+            $env:PATH += ";C:\Program Files (x86)\NSIS"
+          }
           makensis installer/windows.nsi
           Get-ChildItem dist
 
