@@ -6,6 +6,9 @@ on:
     tags:
       - "v*"
 
+permissions:
+  contents: write
+
 jobs:
   build:
     runs-on: windows-latest
@@ -23,9 +26,28 @@ jobs:
       - name: Build release binary
         run: cargo build --release
 
+      - name: Package portable exe and NSIS installer
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path dist | Out-Null
+          Copy-Item target/release/ryz-clipsync.exe dist/RYZ-ClipSync-1.2.0-x64.exe
+          if (-not (Get-Command makensis -ErrorAction SilentlyContinue)) {
+            $env:PATH += ";C:\Program Files (x86)\NSIS"
+          }
+          makensis installer/windows.nsi
+          Get-ChildItem dist
+
       - name: Upload binary
         uses: actions/upload-artifact@v4
         with:
           name: ryz-clipsync-windows-gpui
-          path: target/release/ryz-clipsync.exe
+          path: dist/*.exe
           if-no-files-found: error
+
+      - name: Publish GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          name: RYZ ClipSync ${{ github.ref_name }} (GPUI)
+          files: dist/*.exe
+          generate_release_notes: true
