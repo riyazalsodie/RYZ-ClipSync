@@ -52,8 +52,8 @@ impl TextInput {
             password: false,
             numeric_only: false,
             centered: false,
-            font_size: 13.0,
-            height: 36.0,
+            font_size: 12.5,
+            height: 34.0,
             leading_pad: 10.0,
             focus_handle: cx.focus_handle(),
         }
@@ -371,12 +371,12 @@ impl Render for TextInput {
             .h(px(self.height))
             .pl(px(self.leading_pad))
             .pr(px(10.0))
-            .rounded(px(12.0))
+            .rounded(px(8.0))
             .bg(bg)
             .border_1()
             .border_color(border)
             .when(focused, |this| {
-                this.shadow(vec![theme::glow_focus_ring(), theme::glow_soft()])
+                this.shadow(vec![theme::glow_focus_ring()])
             })
             .flex()
             .items_center()

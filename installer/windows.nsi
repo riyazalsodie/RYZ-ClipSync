@@ -1,7 +1,7 @@
 !include "MUI2.nsh"
 
 !define APP_NAME "RYZ ClipSync"
-!define APP_VERSION "1.2.1"
+!define APP_VERSION "1.2.2"
 !define APP_PUBLISHER "R ! Y 4 Z"
 !define APP_EXE "RYZ ClipSync.exe"
 !define UNINSTALL_KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\RYZClipSync"

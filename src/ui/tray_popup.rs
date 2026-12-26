@@ -1,5 +1,7 @@
 use gpui::prelude::*;
-use gpui::{div, px, AnimationExt, AnyElement, Context, FontWeight, MouseButton, Render, Window};
+use gpui::{
+    div, px, rgb, AnimationExt, AnyElement, Context, FontWeight, MouseButton, Render, Window,
+};
 
 use ryz_clipsync_lib::backend::{AppEvent, Backend};
 use ryz_clipsync_lib::model::ClipItem;
@@ -140,12 +142,12 @@ impl Render for TrayPopup {
             .font_family(theme::FONT_FAMILY)
             .size_full()
             .p(px(6.0))
-            .rounded(px(14.0))
+            .rounded(px(12.0))
             .overflow_hidden()
             .bg(theme::bg_secondary())
             .border_1()
-            .border_color(theme::border_hover())
-            .shadow(vec![theme::shadow_elevated(), theme::glow_soft()])
+            .border_color(theme::border_window())
+            .shadow(vec![theme::shadow_elevated(), theme::glow_subtle()])
             .flex()
             .flex_col()
             .gap(px(2.0))
@@ -290,28 +292,34 @@ impl Render for TrayPopup {
                             .rounded_full()
                             .relative()
                             .bg(if auto_startup {
-                                theme::accent_strong()
+                                theme::accent_solid()
                             } else {
-                                theme::control_bg()
+                                theme::toggle_off_bg()
                             })
+                            .border_1()
+                            .border_color(if auto_startup {
+                                theme::accent()
+                            } else {
+                                theme::border_subtle()
+                            })
+                            .when(auto_startup, |el| el.shadow(vec![theme::glow_accent()]))
                             .child(
                                 div()
                                     .absolute()
-                                    .top(px(2.0))
-                                    .size(px(12.0))
+                                    .top(px(1.5))
+                                    .size(px(11.0))
                                     .rounded_full()
                                     .bg(if auto_startup {
-                                        theme::accent()
+                                        rgb(0x001409).into()
                                     } else {
                                         theme::text_muted()
                                     })
-                                    .when(auto_startup, |el| el.shadow(vec![theme::glow_accent()]))
                                     .with_spring(
                                         "tray-startup-knob",
                                         gpui::SpringAnimation::new(gpui::SpringConfig::new(
                                             460.0, 30.0, 1.0,
                                         ))
-                                        .to(if auto_startup { px(18.0) } else { px(2.0) })
+                                        .to(if auto_startup { px(17.0) } else { px(2.0) })
                                         .with_epsilon(0.15),
                                         |knob, left| knob.left(left),
                                     ),

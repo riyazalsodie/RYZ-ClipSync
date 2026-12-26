@@ -1,8 +1,8 @@
 use gpui::prelude::*;
 use gpui::{div, px, rgb, svg, AnimationExt, AnyElement, App, Hsla, SharedString, Window};
 
-use ryz_clipsync_lib::model::now_ms;
 use crate::theme;
+use ryz_clipsync_lib::model::now_ms;
 
 pub fn format_timestamp(timestamp: i64) -> String {
     let diff = now_ms().saturating_sub(timestamp);
@@ -60,32 +60,28 @@ pub fn toggle_switch(
     let id_str: SharedString = id.into();
     let knob_id: SharedString = format!("knob-{id_str}").into();
     let track_bg = if checked {
-        theme::accent_strong()
+        theme::accent_solid()
     } else {
-        theme::control_bg()
+        theme::toggle_off_bg()
     };
-    let border = if checked {
-        theme::border_active()
+    let track_border = if checked {
+        theme::accent()
     } else {
         theme::border_subtle()
     };
-    let knob_color = if checked {
-        theme::accent()
-    } else {
-        theme::text_muted()
-    };
-    let target_left = if checked { px(18.0) } else { px(2.0) };
+    let target_left = if checked { px(17.0) } else { px(2.0) };
 
     div()
         .id(id_str)
-        .w(px(36.0))
-        .h(px(20.0))
+        .w(px(34.0))
+        .h(px(18.0))
         .flex_shrink_0()
         .rounded_full()
         .relative()
         .bg(track_bg)
         .border_1()
-        .border_color(border)
+        .border_color(track_border)
+        .when(checked, |el| el.shadow(vec![theme::glow_accent()]))
         .cursor_pointer()
         .on_mouse_down(gpui::MouseButton::Left, move |_, window, cx| {
             cx.stop_propagation();
@@ -94,14 +90,17 @@ pub fn toggle_switch(
         .child(
             div()
                 .absolute()
-                .top(px(2.0))
-                .size(px(14.0))
+                .top(px(1.5))
+                .size(px(13.0))
                 .rounded_full()
-                .bg(knob_color)
-                .when(checked, |this| this.shadow(vec![theme::glow_accent()]))
+                .bg(if checked {
+                    rgb(0x001409).into()
+                } else {
+                    theme::text_muted()
+                })
                 .with_spring(
                     knob_id,
-                    gpui::SpringAnimation::new(gpui::SpringConfig::new(460.0, 30.0, 1.0))
+                    gpui::SpringAnimation::new(gpui::SpringConfig::new(480.0, 32.0, 1.0))
                         .to(target_left)
                         .with_epsilon(0.15),
                     |knob, left| knob.left(left),
@@ -128,25 +127,26 @@ pub fn cyber_checkbox(
         })
         .child(
             div()
-                .size(px(18.0))
+                .size(px(17.0))
                 .flex_shrink_0()
                 .rounded(px(5.0))
                 .flex()
                 .items_center()
                 .justify_center()
                 .bg(if checked {
-                    theme::accent()
+                    theme::accent_solid()
                 } else {
                     theme::bg_input()
                 })
                 .border_1()
                 .border_color(if checked {
-                    theme::accent()
+                    theme::accent_solid()
                 } else {
                     theme::border_hover()
                 })
                 .when(checked, |this| {
-                    this.child(svg_icon("icons/check.svg", 12.0, rgb(0x000000).into()))
+                    this.shadow(vec![theme::glow_subtle()])
+                        .child(svg_icon("icons/check.svg", 11.0, rgb(0x000000).into()))
                 }),
         )
         .child(
@@ -174,12 +174,12 @@ pub fn kbd_chip(label: &'static str) -> impl IntoElement {
 
 pub fn pill_badge(label: &'static str) -> impl IntoElement {
     div()
-        .px(px(8.0))
+        .px(px(7.0))
         .py(px(2.0))
-        .rounded_full()
+        .rounded(px(5.0))
         .bg(theme::accent_soft())
         .border_1()
-        .border_color(theme::border_hover())
+        .border_color(theme::border_pinned())
         .text_size(px(10.0))
         .font_weight(gpui::FontWeight::SEMIBOLD)
         .text_color(theme::accent())

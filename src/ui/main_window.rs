@@ -4,10 +4,11 @@ use std::time::Duration;
 
 use gpui::prelude::*;
 use gpui::{
-    div, ease_out_quint, img, linear_color_stop, linear_gradient, pulsating_between, px, rgb,
+    div, ease_out_quint, img, linear_color_stop, linear_gradient, pulsating_between, px,
     sampled_easing, Animation, AnimationExt, AnyElement, Context, Entity, FocusHandle, Focusable,
     FontWeight, ImageSource, KeyDownEvent, MouseButton, ObjectFit, Render, RenderImage, Resource,
     ScrollHandle, SpringAnimation, SpringConfig, Subscription, Transformation, Window,
+    WindowControlArea,
 };
 use raw_window_handle::HasWindowHandle;
 
@@ -569,14 +570,13 @@ impl MainWindow {
         let always_on_top = self.always_on_top;
         let win_active = window.is_window_active();
 
-        let logo_box = div()
-            .size(px(24.0))
-            .rounded(px(7.0))
-            .bg(theme::bg_card())
+        let logo_base = div()
+            .size(px(22.0))
+            .rounded(px(6.0))
             .border_1()
             .border_color(theme::border_subtle())
-            .shadow(vec![theme::glow_soft()])
             .overflow_hidden()
+            .flex_shrink_0()
             .flex()
             .items_center()
             .justify_center()
@@ -586,48 +586,46 @@ impl MainWindow {
             );
 
         let logo_el: AnyElement = if win_active {
-            logo_box
+            logo_base
                 .with_animation(
-                    "logo-glow-pulse",
-                    Animation::new(Duration::from_millis(3000))
+                    "logo-alive-pulse",
+                    Animation::new(Duration::from_millis(2800))
                         .repeat()
                         .with_max_fps(30.0)
                         .with_easing(pulsating_between(0.0, 1.0)),
                     |el, p| {
-                        let alpha = (20.0_f32 + p * 56.0_f32).clamp(0.0, 255.0) as u8;
-                        let glow = gpui::BoxShadow {
-                            color: gpui::rgba(0x00ff_8800_u32 | alpha as u32).into(),
+                        let glow_alpha = (28.0_f32 + p * 60.0_f32).clamp(0.0, 255.0) as u8;
+                        let border_alpha = (42.0_f32 + p * 84.0_f32).clamp(0.0, 255.0) as u8;
+                        el.shadow(vec![gpui::BoxShadow {
+                            color: gpui::rgba(0x00ff_8800_u32 | glow_alpha as u32).into(),
                             offset: gpui::point(px(0.0), px(0.0)),
-                            blur_radius: px(10.0 + p * 8.0),
+                            blur_radius: px(8.0 + p * 8.0),
                             spread_radius: px(0.0),
                             inset: false,
-                        };
-                        let border_alpha = (24.0_f32 + p * 56.0_f32).clamp(0.0, 255.0) as u8;
-                        el.shadow(vec![glow])
-                            .border_color(gpui::rgba(0x00ff_8800_u32 | border_alpha as u32))
+                        }])
+                        .border_color(gpui::rgba(0x00ff_8800_u32 | border_alpha as u32))
                     },
                 )
                 .into_any_element()
         } else {
-            logo_box.into_any_element()
+            logo_base.into_any_element()
         };
 
         div()
             .id("title-bar")
             .relative()
-            .h(px(48.0))
-            .px(px(14.0))
-            .rounded_t(px(23.0))
+            .h(px(44.0))
+            .pl(px(14.0))
+            .pr(px(8.0))
+            .rounded_t(px(theme::WINDOW_INNER_RADIUS))
             .flex_shrink_0()
             .bg(theme::bg_titlebar())
             .border_b_1()
             .border_color(theme::border_subtle())
             .flex()
             .items_center()
-            .justify_between()
-            .on_mouse_down(MouseButton::Left, |_, window, _| {
-                window.start_window_move();
-            })
+            .gap(px(8.0))
+            // Razor-thin luminous emerald shimmer line along the bottom of the title bar.
             .child(
                 div()
                     .absolute()
@@ -639,57 +637,62 @@ impl MainWindow {
                     .child(div().flex_1().h_full().bg(linear_gradient(
                         90.0,
                         linear_color_stop(gpui::rgba(0x00ff_8800), 0.0),
-                        linear_color_stop(gpui::rgba(0x00ff_8838), 1.0),
+                        linear_color_stop(gpui::rgba(0x00ff_8866), 1.0),
                     )))
                     .child(div().flex_1().h_full().bg(linear_gradient(
                         90.0,
-                        linear_color_stop(gpui::rgba(0x00ff_8838), 0.0),
+                        linear_color_stop(gpui::rgba(0x00ff_8866), 0.0),
                         linear_color_stop(gpui::rgba(0x00ff_8800), 1.0),
                     ))),
             )
+            // Dedicated drag region covering brand + flexible empty space;
+            // sibling controls stay outside so clicks and hovers never hit HTCAPTION.
             .child(
                 div()
+                    .id("title-bar-drag")
+                    .flex_1()
+                    .h_full()
+                    .min_w_0()
                     .flex()
                     .items_center()
                     .gap(px(9.0))
+                    .window_control_area(WindowControlArea::Drag)
                     .child(logo_el)
                     .child(
                         div()
                             .text_size(px(12.5))
                             .font_weight(FontWeight::SEMIBOLD)
                             .text_color(theme::text_primary())
+                            .truncate()
                             .child("RYZ ClipSync"),
                     ),
             )
+            // Right-side action and window controls (clean ghost buttons, no gray circles)
             .child(
                 div()
                     .flex()
                     .items_center()
-                    .gap(px(7.0))
+                    .gap(px(2.0))
+                    .flex_shrink_0()
                     .child(
                         div()
                             .id("btn-settings")
-                            .size(px(24.0))
-                            .rounded_full()
-                            .bg(if settings_open {
-                                theme::accent_soft()
-                            } else {
-                                theme::dot_plate()
+                            .size(px(28.0))
+                            .rounded(px(6.0))
+                            .when(settings_open, |el| {
+                                el.bg(theme::accent_soft())
+                                    .shadow(vec![theme::glow_subtle()])
                             })
-                            .border_1()
-                            .border_color(if settings_open {
-                                theme::border_active()
-                            } else {
-                                gpui::rgba(0x0000_0000).into()
-                            })
-                            .when(settings_open, |el| el.shadow(vec![theme::glow_accent()]))
                             .flex()
                             .items_center()
                             .justify_center()
                             .cursor_pointer()
                             .hover(|s| {
-                                s.bg(theme::dot_plate_hover())
-                                    .shadow(vec![theme::glow_soft()])
+                                if settings_open {
+                                    s.bg(theme::accent_strong())
+                                } else {
+                                    s.bg(theme::control_bg())
+                                }
                             })
                             .on_mouse_down(
                                 MouseButton::Left,
@@ -702,7 +705,7 @@ impl MainWindow {
                             .child(
                                 gpui::svg()
                                     .path("icons/gear.svg")
-                                    .size(px(12.0))
+                                    .size(px(14.0))
                                     .flex_shrink_0()
                                     .text_color(if settings_open {
                                         theme::accent()
@@ -711,7 +714,7 @@ impl MainWindow {
                                     })
                                     .with_spring(
                                         "settings-gear-spin",
-                                        SpringAnimation::new(SpringConfig::new(260.0, 20.0, 1.0))
+                                        SpringAnimation::new(SpringConfig::new(260.0, 22.0, 1.0))
                                             .to(if settings_open {
                                                 std::f32::consts::FRAC_PI_2
                                             } else {
@@ -729,24 +732,21 @@ impl MainWindow {
                     .child(
                         div()
                             .id("btn-pin-window")
-                            .size(px(24.0))
-                            .rounded_full()
-                            .bg(if always_on_top {
-                                theme::accent()
-                            } else {
-                                theme::dot_plate()
+                            .size(px(28.0))
+                            .rounded(px(6.0))
+                            .when(always_on_top, |el| {
+                                el.bg(theme::accent_soft())
+                                    .shadow(vec![theme::glow_subtle()])
                             })
-                            .when(always_on_top, |el| el.shadow(vec![theme::glow_accent_strong()]))
                             .flex()
                             .items_center()
                             .justify_center()
                             .cursor_pointer()
                             .hover(|s| {
                                 if always_on_top {
-                                    s.shadow(vec![theme::glow_accent_strong()])
+                                    s.bg(theme::accent_strong())
                                 } else {
-                                    s.bg(theme::dot_plate_hover())
-                                        .shadow(vec![theme::glow_soft()])
+                                    s.bg(theme::control_bg())
                                 }
                             })
                             .on_mouse_down(
@@ -763,9 +763,9 @@ impl MainWindow {
                             )
                             .child(svg_icon(
                                 "icons/pin.svg",
-                                11.5,
+                                13.5,
                                 if always_on_top {
-                                    rgb(0x000000).into()
+                                    theme::accent()
                                 } else {
                                     theme::text_secondary()
                                 },
@@ -773,33 +773,37 @@ impl MainWindow {
                     )
                     .child(
                         div()
+                            .mx(px(4.0))
+                            .w(px(1.0))
+                            .h(px(14.0))
+                            .bg(theme::border_subtle()),
+                    )
+                    .child(
+                        div()
                             .id("btn-minimize")
-                            .ml(px(2.0))
-                            .size(px(16.0))
-                            .rounded_full()
-                            .bg(theme::dot_minimize())
+                            .size(px(28.0))
+                            .rounded(px(6.0))
                             .flex()
                             .items_center()
                             .justify_center()
                             .cursor_pointer()
-                            .hover(|s| s.shadow(vec![theme::glow_minimize()]))
+                            .hover(|s| s.bg(theme::control_bg()))
                             .on_mouse_down(MouseButton::Left, |_, window, cx| {
                                 cx.stop_propagation();
                                 window.minimize_window();
                             })
-                            .child(svg_icon("icons/minus.svg", 8.5, rgb(0x2a1d00).into())),
+                            .child(svg_icon("icons/minus.svg", 12.0, theme::text_secondary())),
                     )
                     .child(
                         div()
                             .id("btn-close")
-                            .size(px(16.0))
-                            .rounded_full()
-                            .bg(theme::dot_close())
+                            .size(px(28.0))
+                            .rounded(px(6.0))
                             .flex()
                             .items_center()
                             .justify_center()
                             .cursor_pointer()
-                            .hover(|s| s.shadow(vec![theme::glow_close()]))
+                            .hover(|s| s.bg(theme::bg_close_hover()))
                             .on_mouse_down(MouseButton::Left, |_, window, cx| {
                                 cx.stop_propagation();
                                 platform::show_tray_notification();
@@ -815,7 +819,7 @@ impl MainWindow {
                                     window.remove_window();
                                 }
                             })
-                            .child(svg_icon("icons/close.svg", 8.5, rgb(0x3a0705).into())),
+                            .child(svg_icon("icons/close.svg", 12.0, theme::text_secondary())),
                     ),
             )
     }
@@ -852,7 +856,7 @@ impl MainWindow {
         let border = if redacted {
             theme::border_danger()
         } else if pinned {
-            theme::border_active()
+            theme::border_pinned()
         } else {
             theme::border_subtle()
         };
@@ -865,22 +869,32 @@ impl MainWindow {
 
         let card = div()
             .id(format!("clip-card-{history_index}"))
-            .relative()
-            .overflow_hidden()
             .w_full()
-            .p(px(12.0))
-            .pl(if pinned { px(15.0) } else { px(12.0) })
-            .rounded(px(16.0))
+            .p(px(11.0))
+            .rounded(px(10.0))
             .bg(bg)
             .border_1()
             .border_color(border)
+            .when(pinned, |el| el.shadow(vec![theme::glow_subtle()]))
             .flex()
             .flex_col()
-            .gap(px(8.0))
+            .gap(px(7.0))
             .hover(|s| {
                 s.bg(theme::bg_card_hover())
-                    .border_color(theme::border_hover())
-                    .shadow(vec![theme::glow_soft()])
+                    .border_color(if redacted {
+                        theme::border_danger()
+                    } else if pinned {
+                        theme::border_active()
+                    } else {
+                        theme::border_hover()
+                    })
+                    .shadow(vec![if redacted {
+                        theme::glow_danger()
+                    } else if pinned {
+                        theme::glow_accent()
+                    } else {
+                        theme::glow_subtle()
+                    }])
             })
             .on_mouse_down(
                 MouseButton::Left,
@@ -907,19 +921,6 @@ impl MainWindow {
                     cx.notify();
                 }),
             )
-            .when(pinned, |this| {
-                this.child(
-                    div()
-                        .absolute()
-                        .left_0()
-                        .top(px(6.0))
-                        .bottom(px(6.0))
-                        .w(px(2.5))
-                        .rounded_r(px(2.0))
-                        .bg(theme::accent())
-                        .shadow(vec![theme::glow_accent()]),
-                )
-            })
             .child(
                 div()
                     .flex()
@@ -932,30 +933,32 @@ impl MainWindow {
                             .gap(px(6.0))
                             .child(
                                 div()
-                                    .text_size(px(10.0))
-                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .text_size(px(10.5))
+                                    .font_weight(FontWeight::MEDIUM)
                                     .text_color(theme::text_muted())
                                     .child(format!("#{}", display_index + 1)),
                             )
                             .when(is_image, |this| {
                                 this.child(
                                     div()
-                                        .px(px(6.0))
+                                        .px(px(5.0))
                                         .py(px(1.5))
-                                        .rounded(px(5.0))
-                                        .bg(theme::accent_soft())
+                                        .rounded(px(4.0))
+                                        .bg(theme::control_bg())
+                                        .border_1()
+                                        .border_color(theme::border_subtle())
                                         .flex()
                                         .items_center()
                                         .gap(px(4.0))
                                         .text_size(px(9.5))
-                                        .font_weight(FontWeight::BOLD)
-                                        .text_color(theme::accent())
+                                        .font_weight(FontWeight::MEDIUM)
+                                        .text_color(theme::text_secondary())
                                         .child(svg_icon("icons/image.svg", 10.0, theme::accent()))
-                                        .child("IMAGE")
+                                        .child("Image")
                                         .when_some(item.width.zip(item.height), |el, (w, h)| {
                                             el.child(
                                                 div()
-                                                    .text_color(theme::text_secondary())
+                                                    .text_color(theme::text_muted())
                                                     .child(format!("{w}×{h}")),
                                             )
                                         }),
@@ -963,7 +966,17 @@ impl MainWindow {
                             }),
                     )
                     .when(pinned, |this| {
-                        this.child(svg_icon("icons/pin-tab.svg", 12.0, theme::accent()))
+                        this.child(
+                            div()
+                                .flex()
+                                .items_center()
+                                .gap(px(4.0))
+                                .text_size(px(10.0))
+                                .font_weight(FontWeight::MEDIUM)
+                                .text_color(theme::accent())
+                                .child(svg_icon("icons/pin-tab.svg", 11.0, theme::accent()))
+                                .child("Pinned"),
+                        )
                     }),
             )
             .child(if is_image {
@@ -971,8 +984,10 @@ impl MainWindow {
                     div()
                         .w_full()
                         .max_h(px(160.0))
-                        .rounded(px(10.0))
+                        .rounded(px(7.0))
                         .bg(theme::bg_primary())
+                        .border_1()
+                        .border_color(theme::border_subtle())
                         .overflow_hidden()
                         .flex()
                         .items_center()
@@ -988,8 +1003,10 @@ impl MainWindow {
                     div()
                         .w_full()
                         .h(px(72.0))
-                        .rounded(px(10.0))
+                        .rounded(px(7.0))
                         .bg(theme::bg_primary())
+                        .border_1()
+                        .border_color(theme::border_subtle())
                         .flex()
                         .items_center()
                         .justify_center()
@@ -1011,10 +1028,11 @@ impl MainWindow {
                 div()
                     .flex()
                     .flex_col()
-                    .gap(px(5.0))
+                    .gap(px(6.0))
                     .child(
                         div()
                             .text_size(px(12.5))
+                            .line_height(px(18.0))
                             .text_color(if redacted {
                                 theme::danger()
                             } else {
@@ -1031,12 +1049,12 @@ impl MainWindow {
                         });
                         this.child(
                             div()
-                                .px(px(7.0))
+                                .px(px(6.0))
                                 .py(px(2.0))
-                                .rounded(px(6.0))
+                                .rounded(px(4.0))
                                 .bg(theme::danger_soft())
                                 .text_size(px(10.0))
-                                .font_weight(FontWeight::SEMIBOLD)
+                                .font_weight(FontWeight::MEDIUM)
                                 .text_color(theme::danger())
                                 .child(note),
                         )
@@ -1069,10 +1087,10 @@ impl MainWindow {
                                         .px(px(5.0))
                                         .py(px(1.0))
                                         .rounded(px(4.0))
-                                        .bg(theme::accent_soft())
+                                        .bg(theme::control_bg())
                                         .text_size(px(10.0))
-                                        .font_weight(FontWeight::SEMIBOLD)
-                                        .text_color(theme::accent())
+                                        .font_weight(FontWeight::MEDIUM)
+                                        .text_color(theme::text_secondary())
                                         .child(format!("×{count}")),
                                 )
                             }),
@@ -1081,16 +1099,21 @@ impl MainWindow {
                         div()
                             .id(format!("tap-copy-{history_index}"))
                             .px(px(8.0))
-                            .py(px(2.0))
-                            .rounded(px(6.0))
-                            .bg(theme::bg_input())
+                            .py(px(2.5))
+                            .rounded(px(5.0))
+                            .bg(theme::control_bg())
                             .border_1()
                             .border_color(theme::border_subtle())
-                            .text_size(px(10.0))
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .text_color(theme::accent())
+                            .text_size(px(10.5))
+                            .font_weight(FontWeight::MEDIUM)
+                            .text_color(theme::text_secondary())
                             .cursor_pointer()
-                            .hover(|s| s.bg(theme::accent_soft()).border_color(theme::accent()))
+                            .hover(|s| {
+                                s.bg(theme::accent_soft())
+                                    .border_color(theme::border_pinned())
+                                    .text_color(theme::accent())
+                                    .shadow(vec![theme::glow_subtle()])
+                            })
                             .on_mouse_down(
                                 MouseButton::Left,
                                 cx.listener(move |this, _, _, cx| {
@@ -1098,7 +1121,7 @@ impl MainWindow {
                                     this.copy_item(history_index, cx);
                                 }),
                             )
-                            .child("Tap"),
+                            .child("Copy"),
                     ),
             );
 
@@ -1187,11 +1210,11 @@ impl MainWindow {
                     .top(px(top))
                     .w(px(menu_w))
                     .p(px(5.0))
-                    .rounded(px(14.0))
+                    .rounded(px(10.0))
                     .bg(theme::bg_elevated())
                     .border_1()
                     .border_color(theme::border_hover())
-                    .shadow(vec![theme::shadow_elevated(), theme::glow_soft()])
+                    .shadow(vec![theme::shadow_elevated(), theme::glow_subtle()])
                     .flex()
                     .flex_col()
                     .gap(px(2.0))
@@ -1356,20 +1379,20 @@ impl Render for MainWindow {
         let entity_for_confirm = cx.entity().clone();
         let entity_for_ob = cx.entity().clone();
 
-        let status_dot_base = div().size(px(8.0)).rounded_full().bg(if self.monitoring {
+        let status_dot_base = div().size(px(6.0)).rounded_full().bg(if self.monitoring {
             theme::accent()
         } else {
             theme::warning()
         });
         let status_dot: AnyElement = if self.monitoring && win_active {
             status_dot_base
-                .shadow(vec![theme::glow_accent()])
+                .shadow(vec![theme::glow_live()])
                 .with_animation(
                     "status-dot-pulse",
                     Animation::new(Duration::from_millis(2000))
                         .repeat()
                         .with_max_fps(30.0)
-                        .with_easing(pulsating_between(0.4, 1.0)),
+                        .with_easing(pulsating_between(0.45, 1.0)),
                     |el, opacity| el.opacity(opacity),
                 )
                 .into_any_element()
@@ -1383,10 +1406,10 @@ impl Render for MainWindow {
             .font_family(theme::FONT_FAMILY)
             .relative()
             .size_full()
-            .rounded(px(24.0))
+            .rounded(px(theme::WINDOW_RADIUS))
             .bg(theme::bg_primary())
             .border_1()
-            .border_color(theme::border_hover())
+            .border_color(theme::border_window())
             .flex()
             .flex_col()
             .overflow_hidden()
@@ -1406,7 +1429,7 @@ impl Render for MainWindow {
             // Search bar
             .child(
                 div()
-                    .px(px(14.0))
+                    .px(px(12.0))
                     .pt(px(10.0))
                     .pb(px(8.0))
                     .flex_shrink_0()
@@ -1419,200 +1442,269 @@ impl Render for MainWindow {
                             .child(
                                 div()
                                     .absolute()
-                                    .left(px(13.0))
+                                    .left(px(12.0))
                                     .child(svg_icon(
                                         "icons/search.svg",
-                                        14.0,
+                                        13.5,
                                         if search_focused {
                                             theme::accent()
                                         } else {
                                             theme::text_muted()
                                         },
                                     )),
-                            ),
+                            )
+                            .when(searching, |this| {
+                                this.child(
+                                    div()
+                                        .id("search-clear-btn")
+                                        .absolute()
+                                        .right(px(6.0))
+                                        .size(px(22.0))
+                                        .rounded(px(5.0))
+                                        .flex()
+                                        .items_center()
+                                        .justify_center()
+                                        .cursor_pointer()
+                                        .hover(|s| s.bg(theme::control_bg()))
+                                        .on_mouse_down(
+                                            MouseButton::Left,
+                                            cx.listener(|this, _, _, cx| {
+                                                cx.stop_propagation();
+                                                this.query.clear();
+                                                this.page = 1;
+                                                this.list_anim_gen += 1;
+                                                this.search_input
+                                                    .update(cx, |input, cx| input.clear(cx));
+                                                this.sync_page_input(cx);
+                                                this.scroll_handle
+                                                    .set_offset(gpui::point(px(0.0), px(0.0)));
+                                                cx.notify();
+                                            }),
+                                        )
+                                        .child(svg_icon(
+                                            "icons/close.svg",
+                                            11.0,
+                                            theme::text_muted(),
+                                        )),
+                                )
+                            }),
                     ),
             )
-            // Tabs
+            // Unified inner top bar: segmented All / Pinned switcher + status & Clear
             .child(
                 div()
-                    .px(px(14.0))
-                    .pb(px(8.0))
-                    .flex_shrink_0()
-                    .flex()
-                    .gap(px(8.0))
-                    .child(
-                        div()
-                            .id("tab-all")
-                            .flex_1()
-                            .h(px(32.0))
-                            .rounded(px(9.0))
-                            .bg(if self.tab == Tab::All {
-                                theme::accent_soft()
-                            } else {
-                                theme::bg_card()
-                            })
-                            .border_1()
-                            .border_color(if self.tab == Tab::All {
-                                theme::border_active()
-                            } else {
-                                theme::border_subtle()
-                            })
-                            .flex()
-                            .items_center()
-                            .justify_center()
-                            .gap(px(6.0))
-                            .text_size(px(12.0))
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .text_color(if self.tab == Tab::All {
-                                theme::accent()
-                            } else {
-                                theme::text_secondary()
-                            })
-                            .cursor_pointer()
-                            .hover(|s| s.border_color(theme::border_hover()))
-                            .on_mouse_down(
-                                MouseButton::Left,
-                                cx.listener(|this, _, _, cx| {
-                                    this.tab = Tab::All;
-                                    this.page = 1;
-                                    this.list_anim_gen += 1;
-                                    this.sync_page_input(cx);
-                                    this.scroll_handle.set_offset(gpui::point(px(0.0), px(0.0)));
-                                    cx.notify();
-                                }),
-                            )
-                            .child("All")
-                            .child(
-                                div()
-                                    .px(px(6.0))
-                                    .py(px(1.0))
-                                    .rounded_full()
-                                    .bg(theme::bg_primary())
-                                    .text_size(px(10.0))
-                                    .child(format_count(total_all)),
-                            ),
-                    )
-                    .child(
-                        div()
-                            .id("tab-pinned")
-                            .flex_1()
-                            .h(px(32.0))
-                            .rounded(px(9.0))
-                            .bg(if self.tab == Tab::Pinned {
-                                theme::accent_soft()
-                            } else {
-                                theme::bg_card()
-                            })
-                            .border_1()
-                            .border_color(if self.tab == Tab::Pinned {
-                                theme::border_active()
-                            } else {
-                                theme::border_subtle()
-                            })
-                            .flex()
-                            .items_center()
-                            .justify_center()
-                            .gap(px(6.0))
-                            .text_size(px(12.0))
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .text_color(if self.tab == Tab::Pinned {
-                                theme::accent()
-                            } else {
-                                theme::text_secondary()
-                            })
-                            .cursor_pointer()
-                            .hover(|s| s.border_color(theme::border_hover()))
-                            .on_mouse_down(
-                                MouseButton::Left,
-                                cx.listener(|this, _, _, cx| {
-                                    this.tab = Tab::Pinned;
-                                    this.page = 1;
-                                    this.list_anim_gen += 1;
-                                    this.sync_page_input(cx);
-                                    this.scroll_handle.set_offset(gpui::point(px(0.0), px(0.0)));
-                                    cx.notify();
-                                }),
-                            )
-                            .child(svg_icon(
-                                "icons/pin-tab.svg",
-                                12.0,
-                                if self.tab == Tab::Pinned {
-                                    theme::accent()
-                                } else {
-                                    theme::text_secondary()
-                                },
-                            ))
-                            .child("Pinned")
-                            .child(
-                                div()
-                                    .px(px(6.0))
-                                    .py(px(1.0))
-                                    .rounded_full()
-                                    .bg(theme::bg_primary())
-                                    .text_size(px(10.0))
-                                    .child(format_count(total_pinned)),
-                            ),
-                    ),
-            )
-            // Toolbar
-            .child(
-                div()
-                    .px(px(14.0))
-                    .pb(px(8.0))
+                    .px(px(12.0))
+                    .pb(px(9.0))
+                    .border_b_1()
+                    .border_color(theme::border_subtle())
                     .flex_shrink_0()
                     .flex()
                     .items_center()
                     .justify_between()
+                    .gap(px(8.0))
                     .child(
                         div()
-                            .flex()
-                            .items_center()
-                            .gap(px(7.0))
-                            .child(status_dot)
-                            .child(
-                                div()
-                                    .text_size(px(11.5))
-                                    .text_color(theme::text_secondary())
-                                    .child(format!(
-                                        "{} {}",
-                                        format_count(total_filtered),
-                                        if total_filtered == 1 { "item" } else { "items" }
-                                    )),
-                            ),
-                    )
-                    .child(
-                        div()
-                            .id("btn-clear-all")
-                            .px(px(9.0))
-                            .py(px(4.0))
-                            .rounded(px(7.0))
-                            .bg(theme::bg_card())
+                            .p(px(2.0))
+                            .rounded(px(8.0))
+                            .bg(theme::bg_titlebar())
                             .border_1()
                             .border_color(theme::border_subtle())
                             .flex()
                             .items_center()
-                            .gap(px(5.0))
-                            .text_size(px(11.0))
-                            .font_weight(FontWeight::MEDIUM)
-                            .text_color(theme::danger())
-                            .cursor_pointer()
-                            .hover(|s| {
-                                s.bg(theme::bg_hover_danger())
-                                    .border_color(theme::border_danger())
-                            })
-                            .on_mouse_down(
-                                MouseButton::Left,
-                                cx.listener(|this, _, _, cx| {
-                                    cx.stop_propagation();
-                                    if !this.history.is_empty() {
-                                        this.modal_gen += 1;
-                                        this.confirm_open = true;
-                                        cx.notify();
-                                    }
-                                }),
+                            .gap(px(2.0))
+                            .flex_shrink_0()
+                            .child(
+                                div()
+                                    .id("tab-all")
+                                    .h(px(26.0))
+                                    .px(px(10.0))
+                                    .rounded(px(6.0))
+                                    .when(self.tab == Tab::All, |el| {
+                                        el.bg(theme::bg_segment_active())
+                                            .border_1()
+                                            .border_color(theme::border_pinned())
+                                            .shadow(vec![theme::glow_subtle()])
+                                    })
+                                    .flex()
+                                    .items_center()
+                                    .gap(px(5.0))
+                                    .text_size(px(12.0))
+                                    .font_weight(if self.tab == Tab::All {
+                                        FontWeight::SEMIBOLD
+                                    } else {
+                                        FontWeight::MEDIUM
+                                    })
+                                    .text_color(if self.tab == Tab::All {
+                                        theme::accent()
+                                    } else {
+                                        theme::text_secondary()
+                                    })
+                                    .cursor_pointer()
+                                    .hover(|s| {
+                                        if self.tab == Tab::All {
+                                            s
+                                        } else {
+                                            s.text_color(theme::text_primary())
+                                        }
+                                    })
+                                    .on_mouse_down(
+                                        MouseButton::Left,
+                                        cx.listener(|this, _, _, cx| {
+                                            this.tab = Tab::All;
+                                            this.page = 1;
+                                            this.list_anim_gen += 1;
+                                            this.sync_page_input(cx);
+                                            this.scroll_handle
+                                                .set_offset(gpui::point(px(0.0), px(0.0)));
+                                            cx.notify();
+                                        }),
+                                    )
+                                    .child("All")
+                                    .child(
+                                        div()
+                                            .text_size(px(10.5))
+                                            .font_weight(FontWeight::MEDIUM)
+                                            .text_color(if self.tab == Tab::All {
+                                                theme::accent_dim()
+                                            } else {
+                                                theme::text_muted()
+                                            })
+                                            .child(format_count(total_all)),
+                                    ),
                             )
-                            .child(svg_icon("icons/trash.svg", 11.5, theme::danger()))
-                            .child("Clear"),
+                            .child(
+                                div()
+                                    .id("tab-pinned")
+                                    .h(px(26.0))
+                                    .px(px(10.0))
+                                    .rounded(px(6.0))
+                                    .when(self.tab == Tab::Pinned, |el| {
+                                        el.bg(theme::bg_segment_active())
+                                            .border_1()
+                                            .border_color(theme::border_pinned())
+                                            .shadow(vec![theme::glow_subtle()])
+                                    })
+                                    .flex()
+                                    .items_center()
+                                    .gap(px(5.0))
+                                    .text_size(px(12.0))
+                                    .font_weight(if self.tab == Tab::Pinned {
+                                        FontWeight::SEMIBOLD
+                                    } else {
+                                        FontWeight::MEDIUM
+                                    })
+                                    .text_color(if self.tab == Tab::Pinned {
+                                        theme::accent()
+                                    } else {
+                                        theme::text_secondary()
+                                    })
+                                    .cursor_pointer()
+                                    .hover(|s| {
+                                        if self.tab == Tab::Pinned {
+                                            s
+                                        } else {
+                                            s.text_color(theme::text_primary())
+                                        }
+                                    })
+                                    .on_mouse_down(
+                                        MouseButton::Left,
+                                        cx.listener(|this, _, _, cx| {
+                                            this.tab = Tab::Pinned;
+                                            this.page = 1;
+                                            this.list_anim_gen += 1;
+                                            this.sync_page_input(cx);
+                                            this.scroll_handle
+                                                .set_offset(gpui::point(px(0.0), px(0.0)));
+                                            cx.notify();
+                                        }),
+                                    )
+                                    .child(svg_icon(
+                                        "icons/pin-tab.svg",
+                                        11.0,
+                                        if self.tab == Tab::Pinned {
+                                            theme::accent()
+                                        } else {
+                                            theme::text_muted()
+                                        },
+                                    ))
+                                    .child("Pinned")
+                                    .child(
+                                        div()
+                                            .text_size(px(10.5))
+                                            .font_weight(FontWeight::MEDIUM)
+                                            .text_color(if self.tab == Tab::Pinned {
+                                                theme::accent_dim()
+                                            } else {
+                                                theme::text_muted()
+                                            })
+                                            .child(format_count(total_pinned)),
+                                    ),
+                            ),
+                    )
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap(px(8.0))
+                            .flex_shrink_0()
+                            .child(
+                                div()
+                                    .flex()
+                                    .items_center()
+                                    .gap(px(5.0))
+                                    .text_size(px(11.0))
+                                    .text_color(theme::text_muted())
+                                    .child(status_dot)
+                                    .child(if searching {
+                                        format_count(total_filtered)
+                                    } else if self.monitoring {
+                                        "Live".to_string()
+                                    } else {
+                                        "Paused".to_string()
+                                    }),
+                            )
+                            .child(
+                                div()
+                                    .id("btn-clear-all")
+                                    .h(px(26.0))
+                                    .px(px(8.0))
+                                    .rounded(px(6.0))
+                                    .flex()
+                                    .items_center()
+                                    .gap(px(4.5))
+                                    .text_size(px(11.0))
+                                    .font_weight(FontWeight::MEDIUM)
+                                    .text_color(theme::text_muted())
+                                    .when(self.history.is_empty(), |el| el.opacity(0.4))
+                                    .when(!self.history.is_empty(), |el| {
+                                        el.cursor_pointer()
+                                            .hover(|s| {
+                                                s.bg(theme::bg_hover_danger())
+                                                    .text_color(theme::danger())
+                                            })
+                                            .on_mouse_down(
+                                                MouseButton::Left,
+                                                cx.listener(|this, _, _, cx| {
+                                                    cx.stop_propagation();
+                                                    if !this.history.is_empty() {
+                                                        this.modal_gen += 1;
+                                                        this.confirm_open = true;
+                                                        cx.notify();
+                                                    }
+                                                }),
+                                            )
+                                    })
+                                    .child(svg_icon(
+                                        "icons/trash.svg",
+                                        11.5,
+                                        if self.history.is_empty() {
+                                            theme::text_muted()
+                                        } else {
+                                            theme::danger()
+                                        },
+                                    ))
+                                    .child("Clear"),
+                            ),
                     ),
             )
             // Scrollable clip list
@@ -1623,7 +1715,8 @@ impl Render for MainWindow {
                     .flex_1()
                     .min_h_0()
                     .overflow_y_scroll()
-                    .px(px(14.0))
+                    .px(px(12.0))
+                    .pt(px(10.0))
                     .pb(px(10.0))
                     .child(list_content),
             )
@@ -1944,8 +2037,8 @@ impl Render for MainWindow {
                                 .rounded_full()
                                 .bg(theme::bg_elevated())
                                 .border_1()
-                                .border_color(theme::border_active())
-                                .shadow(vec![theme::shadow_elevated(), theme::glow_soft()])
+                                .border_color(theme::border_pinned())
+                                .shadow(vec![theme::shadow_elevated(), theme::glow_accent()])
                                 .flex()
                                 .items_center()
                                 .gap(px(7.0))
@@ -1979,7 +2072,7 @@ fn page_nav_btn(
     div()
         .id(id)
         .size(px(26.0))
-        .rounded(px(7.0))
+        .rounded(px(6.0))
         .bg(theme::bg_card())
         .border_1()
         .border_color(theme::border_subtle())
@@ -1988,7 +2081,11 @@ fn page_nav_btn(
         .justify_center()
         .when(!disabled, |this| {
             this.cursor_pointer()
-                .hover(|s| s.bg(theme::bg_hover_green()).border_color(theme::border_hover()))
+                .hover(|s| {
+                    s.bg(theme::bg_hover_green())
+                        .border_color(theme::border_hover())
+                        .shadow(vec![theme::glow_subtle()])
+                })
                 .on_mouse_down(MouseButton::Left, on_click)
         })
         .when(disabled, |this| this.opacity(0.4))

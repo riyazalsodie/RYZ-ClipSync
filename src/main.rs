@@ -83,8 +83,9 @@ fn open_tray_popup(
     slot: Rc<RefCell<Option<WindowHandle<TrayPopup>>>>,
     cx: &mut App,
 ) {
-    let height = (250.0 + (backend.recent_items(5).len().max(1) as f32 * 30.0)).min(440.0);
-    let bounds = Bounds::centered(None, size(px(276.0), px(height)), cx);
+    let anchor = tray::last_click_anchor();
+    let height = (272.0 + (backend.recent_items(5).len().max(1) as f32 * 30.0)).min(460.0);
+    let bounds = Bounds::new(gpui::point(px(0.0), px(0.0)), size(px(276.0), px(height)));
     let options = WindowOptions {
         window_bounds: Some(WindowBounds::Windowed(bounds)),
         titlebar: None,
@@ -100,11 +101,12 @@ fn open_tray_popup(
         ..Default::default()
     };
 
-    let task = cx.open_window(options, |window, cx| {
+    let task = cx.open_window(options, move |window, cx| {
         let raw = HasWindowHandle::window_handle(window)
             .ok()
             .map(|h| h.as_raw());
         platform::configure_frameless_rounded_window(raw);
+        platform::position_popup_near_point(raw, anchor);
         cx.new(|cx| {
             cx.observe_window_activation(window, |_, window, _| {
                 if !window.is_window_active() {
@@ -116,8 +118,16 @@ fn open_tray_popup(
         })
     });
 
-    cx.spawn(async move |_: &mut AsyncApp| match task.await {
+    cx.spawn(async move |cx: &mut AsyncApp| match task.await {
         Ok(handle) => {
+            let _ = cx.update(|cx| {
+                let _ = handle.update(cx, |_, window, _| {
+                    let raw = HasWindowHandle::window_handle(window)
+                        .ok()
+                        .map(|h| h.as_raw());
+                    platform::position_popup_near_point(raw, anchor);
+                });
+            });
             *slot.borrow_mut() = Some(handle);
         }
         Err(error) => {

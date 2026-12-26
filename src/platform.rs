@@ -141,6 +141,97 @@ pub fn set_window_always_on_top(raw_handle: Option<raw_window_handle::RawWindowH
     }
 }
 
+/// Position a popup window right next to the system tray click anchor (or the
+/// current cursor position), clamped cleanly inside the active monitor's work
+/// area for bottom, top, left, right taskbars and overflow flyouts.
+pub fn position_popup_near_point(
+    raw_handle: Option<raw_window_handle::RawWindowHandle>,
+    anchor: Option<(i32, i32)>,
+) {
+    #[cfg(windows)]
+    if let Some(raw_window_handle::RawWindowHandle::Win32(handle)) = raw_handle {
+        use windows::Win32::Foundation::{HWND, POINT, RECT};
+        use windows::Win32::Graphics::Gdi::{
+            GetMonitorInfoW, MonitorFromPoint, MONITORINFO, MONITOR_DEFAULTTONEAREST,
+        };
+        use windows::Win32::UI::WindowsAndMessaging::{
+            GetCursorPos, GetWindowRect, SetWindowPos, HWND_TOPMOST, SWP_NOACTIVATE, SWP_NOSIZE,
+        };
+        unsafe {
+            let hwnd = HWND(handle.hwnd.get() as *mut std::ffi::c_void);
+            let pt = if let Some((x, y)) = anchor {
+                POINT { x, y }
+            } else {
+                let mut cursor = POINT::default();
+                if GetCursorPos(&mut cursor).is_err() {
+                    return;
+                }
+                cursor
+            };
+
+            let mut wrect = RECT::default();
+            if GetWindowRect(hwnd, &mut wrect).is_err() {
+                return;
+            }
+            let width = (wrect.right - wrect.left).max(1);
+            let height = (wrect.bottom - wrect.top).max(1);
+
+            let monitor = MonitorFromPoint(pt, MONITOR_DEFAULTTONEAREST);
+            let mut info = MONITORINFO {
+                cbSize: std::mem::size_of::<MONITORINFO>() as u32,
+                ..Default::default()
+            };
+            if !GetMonitorInfoW(monitor, &mut info).as_bool() {
+                return;
+            }
+
+            let work = info.rcWork;
+            let gap = 8_i32;
+
+            let mut x = pt.x - width / 2;
+            let mut y = if pt.y >= work.bottom {
+                // Bottom taskbar: open just above the taskbar edge.
+                work.bottom - height - gap
+            } else if pt.y < work.top {
+                // Top taskbar: open just below the taskbar edge.
+                work.top + gap
+            } else if pt.x < work.left {
+                // Left taskbar: open just to the right of the taskbar edge.
+                x = work.left + gap;
+                pt.y - height / 2
+            } else if pt.x >= work.right {
+                // Right taskbar: open just to the left of the taskbar edge.
+                x = work.right - width - gap;
+                pt.y - height / 2
+            } else if pt.y - height - gap >= work.top {
+                // Inside work area (e.g. tray overflow flyout): prefer above cursor.
+                pt.y - height - gap
+            } else {
+                pt.y + gap
+            };
+
+            let max_x = (work.right - width - gap).max(work.left + gap);
+            let max_y = (work.bottom - height - gap).max(work.top + gap);
+            x = x.clamp(work.left + gap, max_x);
+            y = y.clamp(work.top + gap, max_y);
+
+            let _ = SetWindowPos(
+                hwnd,
+                Some(HWND_TOPMOST),
+                x,
+                y,
+                0,
+                0,
+                SWP_NOSIZE | SWP_NOACTIVATE,
+            );
+        }
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = (raw_handle, anchor);
+    }
+}
+
 /// Show or hide a native OS window handle (Windows HWND).
 pub fn set_window_visible(raw_handle: Option<raw_window_handle::RawWindowHandle>, visible: bool) {
     #[cfg(windows)]
@@ -158,20 +249,80 @@ pub fn set_window_visible(raw_handle: Option<raw_window_handle::RawWindowHandle>
     }
 }
 
-/// Remove the Windows 11 rectangular DWM frame border and request rounded OS
-/// corners while keeping DirectComposition transparency outside our GPUI curve.
+/// Disable DWM non-client frame rendering and reset GPUI's accent policy so
+/// DirectComposition renders crisp, anti-aliased rounded corners with no
+/// rectangular OS border stroke or corner artifacts on Windows 10 and 11.
 pub fn configure_frameless_rounded_window(
     raw_handle: Option<raw_window_handle::RawWindowHandle>,
 ) {
     #[cfg(windows)]
     if let Some(raw_window_handle::RawWindowHandle::Win32(handle)) = raw_handle {
+        use windows::core::{BOOL, PCSTR};
         use windows::Win32::Foundation::HWND;
         use windows::Win32::Graphics::Dwm::{
-            DwmSetWindowAttribute, DWMWA_BORDER_COLOR, DWMWA_COLOR_NONE,
-            DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_ROUND,
+            DwmSetWindowAttribute, DWMNCRP_DISABLED, DWMWA_BORDER_COLOR, DWMWA_COLOR_NONE,
+            DWMWA_NCRENDERING_POLICY, DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_DONOTROUND,
         };
+        use windows::Win32::System::LibraryLoader::{GetModuleHandleA, GetProcAddress};
+
+        #[repr(C)]
+        struct AccentPolicy {
+            accent_state: u32,
+            accent_flags: u32,
+            gradient_color: u32,
+            animation_id: u32,
+        }
+
+        #[repr(C)]
+        struct WindowCompositionAttribData {
+            attrib: u32,
+            pv_data: *mut std::ffi::c_void,
+            cb_data: usize,
+        }
+
         unsafe {
             let hwnd = HWND(handle.hwnd.get() as *mut std::ffi::c_void);
+
+            // Reset GPUI's ACCENT_ENABLE_TRANSPARENTGRADIENT (state=2, flags=2) to
+            // ACCENT_DISABLED (state=0) so DirectComposition premultiplied alpha
+            // cleanly reveals the desktop behind rounded corners without dark frames.
+            type SetWindowCompositionAttributeFn =
+                unsafe extern "system" fn(HWND, *mut WindowCompositionAttribData) -> BOOL;
+            if let Ok(user32) =
+                GetModuleHandleA(PCSTR::from_raw(c"user32.dll".as_ptr() as *const u8))
+            {
+                if let Some(proc) = GetProcAddress(
+                    user32,
+                    PCSTR::from_raw(c"SetWindowCompositionAttribute".as_ptr() as *const u8),
+                ) {
+                    let set_wca: SetWindowCompositionAttributeFn = std::mem::transmute(proc);
+                    let accent = AccentPolicy {
+                        accent_state: 0,
+                        accent_flags: 0,
+                        gradient_color: 0,
+                        animation_id: 0,
+                    };
+                    let mut data = WindowCompositionAttribData {
+                        attrib: 0x13,
+                        pv_data: &accent as *const _ as *mut std::ffi::c_void,
+                        cb_data: std::mem::size_of::<AccentPolicy>(),
+                    };
+                    let _ = set_wca(hwnd, &mut data);
+                }
+            }
+
+            // Disable the DWM rectangular non-client frame stroke on Windows 10 & 11
+            // while keeping WS_THICKFRAME resize and snap behavior intact.
+            let nc_policy = DWMNCRP_DISABLED;
+            let _ = DwmSetWindowAttribute(
+                hwnd,
+                DWMWA_NCRENDERING_POLICY,
+                &nc_policy as *const _ as *const std::ffi::c_void,
+                std::mem::size_of_val(&nc_policy) as u32,
+            );
+
+            // On Windows 11+, also suppress the DWM border color and OS 8px corner
+            // clip so our smooth anti-aliased GPUI corner radius renders unaltered.
             let border_color = DWMWA_COLOR_NONE;
             let _ = DwmSetWindowAttribute(
                 hwnd,
@@ -179,7 +330,7 @@ pub fn configure_frameless_rounded_window(
                 &border_color as *const _ as *const std::ffi::c_void,
                 std::mem::size_of_val(&border_color) as u32,
             );
-            let corner_pref = DWMWCP_ROUND;
+            let corner_pref = DWMWCP_DONOTROUND;
             let _ = DwmSetWindowAttribute(
                 hwnd,
                 DWMWA_WINDOW_CORNER_PREFERENCE,

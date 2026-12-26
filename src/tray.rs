@@ -1,4 +1,4 @@
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicI64, AtomicU64, Ordering};
 use std::sync::mpsc::Sender;
 use std::time::Duration;
 
@@ -8,6 +8,19 @@ use crate::assets::ICON_32_PNG;
 use ryz_clipsync_lib::backend::AppEvent;
 
 static CLICK_GENERATION: AtomicU64 = AtomicU64::new(0);
+static LAST_ANCHOR_X: AtomicI64 = AtomicI64::new(i64::MIN);
+static LAST_ANCHOR_Y: AtomicI64 = AtomicI64::new(i64::MIN);
+
+/// Physical screen coordinates of the most recent tray icon click, if any.
+pub fn last_click_anchor() -> Option<(i32, i32)> {
+    let x = LAST_ANCHOR_X.load(Ordering::SeqCst);
+    let y = LAST_ANCHOR_Y.load(Ordering::SeqCst);
+    if x == i64::MIN || y == i64::MIN {
+        None
+    } else {
+        Some((x as i32, y as i32))
+    }
+}
 
 /// Holds the native system tray icon alive for the lifetime of the app.
 pub struct TrayHandle {
@@ -38,10 +51,22 @@ pub fn create(events: Sender<AppEvent>) -> Option<TrayHandle> {
 
     TrayIconEvent::set_event_handler(Some(move |event: TrayIconEvent| match event {
         TrayIconEvent::Click {
+            position,
+            rect,
             button,
             button_state: MouseButtonState::Up,
             ..
         } if matches!(button, MouseButton::Left | MouseButton::Right) => {
+            let (ax, ay) = if rect.size.width > 0 && rect.size.height > 0 {
+                (
+                    (rect.position.x + rect.size.width as f64 / 2.0).round() as i32,
+                    (rect.position.y + rect.size.height as f64 / 2.0).round() as i32,
+                )
+            } else {
+                (position.x.round() as i32, position.y.round() as i32)
+            };
+            LAST_ANCHOR_X.store(ax as i64, Ordering::SeqCst);
+            LAST_ANCHOR_Y.store(ay as i64, Ordering::SeqCst);
             let generation = CLICK_GENERATION.fetch_add(1, Ordering::SeqCst) + 1;
             let tx = events.clone();
             std::thread::spawn(move || {

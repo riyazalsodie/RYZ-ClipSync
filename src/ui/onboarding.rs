@@ -536,7 +536,7 @@ pub fn render_onboarding(
         .id("onboarding-overlay")
         .absolute()
         .inset(px(1.0))
-        .rounded(px(23.0))
+        .rounded(px(theme::WINDOW_INNER_RADIUS))
         .overflow_hidden()
         .bg(theme::bg_primary())
         .p(px(22.0))
